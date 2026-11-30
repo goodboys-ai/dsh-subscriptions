@@ -166,7 +166,9 @@ export function toChatMessages(
  * missing root `type` to `'object'` so strict backends (Gemini/Claude via
  * Copilot) do not reject valid tool definitions.
  */
-function sanitizeChatToolParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+function sanitizeChatToolParameters(
+  parameters: Record<string, unknown>,
+): Record<string, unknown> {
   const hasMeta = '$schema' in parameters || '$id' in parameters
   const missingType = parameters.type === undefined
   if (!hasMeta && !missingType) return parameters

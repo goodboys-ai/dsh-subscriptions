@@ -2181,7 +2181,10 @@ test('copilot discovery reads max_output_tokens and clamps defaultMaxTokens', as
         supported_endpoints: ['/chat/completions'],
         capabilities: {
           supports: { vision: true },
-          limits: { max_context_window_tokens: 1_000_000, max_output_tokens: 8_192 },
+          limits: {
+            max_context_window_tokens: 1_000_000,
+            max_output_tokens: 8_192,
+          },
         },
       },
       {
@@ -2192,7 +2195,10 @@ test('copilot discovery reads max_output_tokens and clamps defaultMaxTokens', as
         supported_endpoints: ['/chat/completions'],
         capabilities: {
           supports: { vision: true },
-          limits: { max_context_window_tokens: 200_000, max_output_tokens: 64_000 },
+          limits: {
+            max_context_window_tokens: 200_000,
+            max_output_tokens: 64_000,
+          },
         },
       },
       {
@@ -2207,7 +2213,10 @@ test('copilot discovery reads max_output_tokens and clamps defaultMaxTokens', as
       },
     ],
   }
-  const discovered = await fetchCopilotModels(copilotSession, fakeFetch(payload).fetchFn)
+  const discovered = await fetchCopilotModels(
+    copilotSession,
+    fakeFetch(payload).fetchFn,
+  )
   assert.equal(discovered[0]?.maxOutputTokens, 8_192)
   assert.equal(discovered[1]?.maxOutputTokens, 64_000)
   assert.equal(discovered[2]?.maxOutputTokens, undefined)
@@ -2222,12 +2231,23 @@ test('copilot discovery reads max_output_tokens and clamps defaultMaxTokens', as
     discovery: true,
     fetchFn: fakeFetch(payload).fetchFn,
   })
-  assert.equal((await adapter.resolveModel('copilot', 'gemini-4-hydrogen')).defaultMaxTokens, 8_192,
-    'discovered max_output_tokens clamps a higher configured cap')
-  assert.equal((await adapter.resolveModel('copilot', 'claude-sonnet-5.5')).defaultMaxTokens, 12_000,
-    'configured maxTokens may lower below discovered max_output_tokens')
-  assert.equal((await adapter.resolveModel('copilot', 'odd-cap')).defaultMaxTokens, 16_000,
-    'invalid/missing max_output_tokens falls back to default')
+  assert.equal(
+    (await adapter.resolveModel('copilot', 'gemini-4-hydrogen'))
+      .defaultMaxTokens,
+    8_192,
+    'discovered max_output_tokens clamps a higher configured cap',
+  )
+  assert.equal(
+    (await adapter.resolveModel('copilot', 'claude-sonnet-5.5'))
+      .defaultMaxTokens,
+    12_000,
+    'configured maxTokens may lower below discovered max_output_tokens',
+  )
+  assert.equal(
+    (await adapter.resolveModel('copilot', 'odd-cap')).defaultMaxTokens,
+    16_000,
+    'invalid/missing max_output_tokens falls back to default',
+  )
 })
 
 test('copilot listModels falls back to the static catalog on discovery failure', async () => {

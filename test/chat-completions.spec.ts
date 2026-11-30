@@ -187,12 +187,19 @@ test('toChatTools strips top-level $schema/$id and defaults missing root type wi
     { name: 'ping', description: 'ping', parameters: bareEmpty },
     { name: 'read', description: 'read', parameters: missingType },
   ])
-  assert.deepEqual(tools.map(t => (t.function as Record<string, unknown>).parameters), [
-    { type: 'object', properties: { q: { type: 'string' } } },
-    { type: 'object' },
-    { type: 'object', properties: { path: { type: 'string' } } },
-  ])
-  assert.deepEqual([withMeta, bareEmpty, missingType], snapshot, 'caller schemas must stay untouched')
+  assert.deepEqual(
+    tools.map((t) => (t.function as Record<string, unknown>).parameters),
+    [
+      { type: 'object', properties: { q: { type: 'string' } } },
+      { type: 'object' },
+      { type: 'object', properties: { path: { type: 'string' } } },
+    ],
+  )
+  assert.deepEqual(
+    [withMeta, bareEmpty, missingType],
+    snapshot,
+    'caller schemas must stay untouched',
+  )
 })
 
 test('mapChatCompletionsUsage subtracts cached input and reports reasoning output', () => {

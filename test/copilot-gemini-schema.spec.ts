@@ -29,10 +29,19 @@ test('sanitizes DSH built-in str_replace_editor nullable oneOf parameters withou
   const input: Record<string, unknown> = {
     type: 'object',
     properties: {
-      command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert'] },
+      command: {
+        type: 'string',
+        enum: ['view', 'create', 'str_replace', 'insert'],
+      },
       path: { type: 'string', description: 'Absolute path.' },
-      file_text: { oneOf: [{ type: 'string' }, { type: 'null' }], description: 'Content to create.' },
-      insert_line: { oneOf: [{ type: 'integer' }, { type: 'null' }], description: 'Line number.' },
+      file_text: {
+        oneOf: [{ type: 'string' }, { type: 'null' }],
+        description: 'Content to create.',
+      },
+      insert_line: {
+        oneOf: [{ type: 'integer' }, { type: 'null' }],
+        description: 'Line number.',
+      },
       view_range: {
         oneOf: [
           { type: 'array', items: { type: 'integer' } },
@@ -49,10 +58,21 @@ test('sanitizes DSH built-in str_replace_editor nullable oneOf parameters withou
   assert.deepEqual(sanitized, {
     type: 'object',
     properties: {
-      command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert'] },
+      command: {
+        type: 'string',
+        enum: ['view', 'create', 'str_replace', 'insert'],
+      },
       path: { type: 'string', description: 'Absolute path.' },
-      file_text: { type: 'string', nullable: true, description: 'Content to create.' },
-      insert_line: { type: 'integer', nullable: true, description: 'Line number.' },
+      file_text: {
+        type: 'string',
+        nullable: true,
+        description: 'Content to create.',
+      },
+      insert_line: {
+        type: 'integer',
+        nullable: true,
+        description: 'Line number.',
+      },
       view_range: {
         type: 'array',
         items: { type: 'integer' },
@@ -70,7 +90,11 @@ test('sanitizes DSH built-in workflow/action-card free objects and cordis untype
     type: 'object',
     properties: {
       script: { type: 'string' },
-      args: { type: 'object', additionalProperties: true, description: 'Optional JSON input.' },
+      args: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Optional JSON input.',
+      },
     },
     required: ['script'],
   }
@@ -78,7 +102,11 @@ test('sanitizes DSH built-in workflow/action-card free objects and cordis untype
     type: 'object',
     properties: {
       script: { type: 'string' },
-      args: { type: 'object', properties: {}, description: 'Optional JSON input.' },
+      args: {
+        type: 'object',
+        properties: {},
+        description: 'Optional JSON input.',
+      },
     },
     required: ['script'],
   })
@@ -95,7 +123,10 @@ test('sanitizes DSH built-in workflow/action-card free objects and cordis untype
     type: 'object',
     properties: {
       provider: { type: 'string' },
-      input: { type: 'string', description: 'Optional arbitrary JSON payload.' },
+      input: {
+        type: 'string',
+        description: 'Optional arbitrary JSON payload.',
+      },
     },
     required: ['provider'],
   })
@@ -108,7 +139,15 @@ test('normalizes JSON Schema type arrays (nullable single-type and multi-type MC
       folder: { type: ['string', 'null'], description: 'Target folder.' },
       count: { type: ['integer', 'number', 'null'] },
       value: {
-        type: ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'],
+        type: [
+          'string',
+          'number',
+          'integer',
+          'boolean',
+          'object',
+          'array',
+          'null',
+        ],
         description: 'Arbitrary dashboard field value.',
       },
       onlyNull: { type: 'null' },
@@ -117,7 +156,11 @@ test('normalizes JSON Schema type arrays (nullable single-type and multi-type MC
   const sanitized = sanitizeCopilotGeminiSchema(mcpParams)
   const props = sanitized.properties as Record<string, Record<string, unknown>>
 
-  assert.deepEqual(props.folder, { type: 'string', nullable: true, description: 'Target folder.' })
+  assert.deepEqual(props.folder, {
+    type: 'string',
+    nullable: true,
+    description: 'Target folder.',
+  })
   assert.deepEqual(props.count, { type: 'number', nullable: true })
   assert.deepEqual(props.onlyNull, { type: 'string', nullable: true })
 
@@ -161,10 +204,7 @@ test('folds disjoint object unions, overlapping scalar anyOf, sibling type+anyOf
       },
       // Overlapping scalar anyOf (magpie#5952)
       label: {
-        anyOf: [
-          { type: 'string', enum: ['a', 'b'] },
-          { type: 'string' },
-        ],
+        anyOf: [{ type: 'string', enum: ['a', 'b'] }, { type: 'string' }],
       },
       limit: {
         anyOf: [
@@ -202,8 +242,16 @@ test('folds disjoint object unions, overlapping scalar anyOf, sibling type+anyOf
   // Root-level union collapses into an object schema with shared required fields.
   const rootUnion: Record<string, unknown> = {
     anyOf: [
-      { type: 'object', properties: { kind: { const: 'a' }, x: { type: 'string' } }, required: ['kind', 'x'] },
-      { type: 'object', properties: { kind: { const: 'b' }, y: { type: 'integer' } }, required: ['kind', 'y'] },
+      {
+        type: 'object',
+        properties: { kind: { const: 'a' }, x: { type: 'string' } },
+        required: ['kind', 'x'],
+      },
+      {
+        type: 'object',
+        properties: { kind: { const: 'b' }, y: { type: 'integer' } },
+        required: ['kind', 'y'],
+      },
     ],
   }
   assert.deepEqual(sanitizeCopilotGeminiSchema(rootUnion), {
@@ -223,8 +271,16 @@ test('handles bare arrays, tuple prefixItems, array enums, non-string enums, $re
     $id: 'https://example.com/tool.json',
     type: 'object',
     $defs: {
-      ById: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      ByPath: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+      ById: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+      ByPath: {
+        type: 'object',
+        properties: { path: { type: 'string' } },
+        required: ['path'],
+      },
       Node: {
         type: 'object',
         properties: {
@@ -237,13 +293,22 @@ test('handles bare arrays, tuple prefixItems, array enums, non-string enums, $re
       bareArray: { type: 'array', uniqueItems: true },
       tuple: { prefixItems: [{ type: 'string' }, { type: 'integer' }] },
       arrayWithEnum: { type: 'array', enum: ['fast', 'slow'] },
-      duration: { type: 'integer', enum: [60, 1440], description: 'Auto-archive minutes.' },
+      duration: {
+        type: 'integer',
+        enum: [60, 1440],
+        description: 'Auto-archive minutes.',
+      },
       target: { anyOf: [{ $ref: '#/$defs/ById' }, { $ref: '#/$defs/ByPath' }] },
       cyclic: { $ref: '#/$defs/Node' },
       boolTrue: true,
       boolFalse: false,
       // Property names matching stripped keywords must NEVER be dropped.
-      format: { type: 'string', format: 'uri', 'x-mcp-header': 'X-Test', default: 'https://a.test' },
+      format: {
+        type: 'string',
+        format: 'uri',
+        'x-mcp-header': 'X-Test',
+        default: 'https://a.test',
+      },
       'x-custom': { type: 'string' },
     },
     required: ['bareArray', 'boolFalse', 'doesNotExist'],
@@ -254,9 +319,18 @@ test('handles bare arrays, tuple prefixItems, array enums, non-string enums, $re
     type: 'object',
     properties: {
       bareArray: { type: 'array', items: { type: 'string' } },
-      tuple: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'integer' }] } },
-      arrayWithEnum: { type: 'array', items: { type: 'string', enum: ['fast', 'slow'] } },
-      duration: { type: 'integer', description: 'Auto-archive minutes. Allowed values: 60, 1440.' },
+      tuple: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+      },
+      arrayWithEnum: {
+        type: 'array',
+        items: { type: 'string', enum: ['fast', 'slow'] },
+      },
+      duration: {
+        type: 'integer',
+        description: 'Auto-archive minutes. Allowed values: 60, 1440.',
+      },
       target: {
         type: 'object',
         properties: {

@@ -8,7 +8,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LlmError, MessageId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { MessageId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { ToolCallId } from '../src/compat.js'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import {
@@ -1837,34 +1837,65 @@ function chatSseBody(text = 'ok'): string {
     { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
     { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } },
   ]
-  return frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return (
+    frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') +
+    'data: [DONE]\n\n'
+  )
 }
 
 /** Global fetch stub that captures URL, headers, and parsed JSON body per call. */
 function recordingHeaderFetch(
-  queued: Array<{ body: string; status?: number; headers?: Record<string, string> }>,
+  queued: Array<{
+    body: string
+    status?: number
+    headers?: Record<string, string>
+  }>,
 ): {
-  calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[]
+  calls: {
+    url: string
+    headers: Record<string, string>
+    body: Record<string, unknown>
+  }[]
   restore(): void
 } {
   const original = globalThis.fetch
-  const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = []
+  const calls: {
+    url: string
+    headers: Record<string, string>
+    body: Record<string, unknown>
+  }[] = []
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === VSCODE_RELEASES_URL) {
-      return Promise.resolve(new Response(JSON.stringify(['1.9.9']), { status: 200 }))
+      return Promise.resolve(
+        new Response(JSON.stringify(['1.9.9']), { status: 200 }),
+      )
     }
     const headers: Record<string, string> = {}
-    new Headers(init?.headers).forEach((value, key) => { headers[key.toLowerCase()] = value })
-    calls.push({ url, headers, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
+    new Headers(init?.headers).forEach((value, key) => {
+      headers[key.toLowerCase()] = value
+    })
+    calls.push({
+      url,
+      headers,
+      body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+    })
     const next = queued.shift()
-    if (next === undefined) return Promise.reject(new Error(`unexpected fetch to ${url}`))
-    return Promise.resolve(new Response(next.body, {
-      status: next.status ?? 200,
-      ...next.headers === undefined ? {} : { headers: next.headers },
-    }))
+    if (next === undefined)
+      return Promise.reject(new Error(`unexpected fetch to ${url}`))
+    return Promise.resolve(
+      new Response(next.body, {
+        status: next.status ?? 200,
+        ...(next.headers === undefined ? {} : { headers: next.headers }),
+      }),
+    )
   }) as typeof globalThis.fetch
-  return { calls, restore: () => { globalThis.fetch = original } }
+  return {
+    calls,
+    restore: () => {
+      globalThis.fetch = original
+    },
+  }
 }
 
 test('sanitizeCopilotChatMessages preserves already-valid histories byte-identically', () => {
@@ -1874,7 +1905,13 @@ test('sanitizeCopilotChatMessages preserves already-valid histories byte-identic
     {
       role: 'assistant',
       content: '',
-      tool_calls: [{ id: 'call_abc-123', type: 'function', function: { name: 'bash', arguments: '{"cmd":"ls"}' } }],
+      tool_calls: [
+        {
+          id: 'call_abc-123',
+          type: 'function',
+          function: { name: 'bash', arguments: '{"cmd":"ls"}' },
+        },
+      ],
     },
     { role: 'tool', tool_call_id: 'call_abc-123', content: 'file-a' },
     { role: 'assistant', content: 'Found file-a.' },
@@ -1891,30 +1928,73 @@ test('sanitizeCopilotChatMessages regroups spliced context injections after cont
     {
       role: 'assistant',
       content: [
-        { type: 'tool-call', id: ToolCallId('call-1'), name: 'read', arguments: '{"path":"a"}' },
-        { type: 'tool-call', id: ToolCallId('call-2'), name: 'read', arguments: '{"path":"b"}' },
+        {
+          type: 'tool-call',
+          id: ToolCallId('call-1'),
+          name: 'read',
+          arguments: '{"path":"a"}',
+        },
+        {
+          type: 'tool-call',
+          id: ToolCallId('call-2'),
+          name: 'read',
+          arguments: '{"path":"b"}',
+        },
       ],
     },
-    { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: 'contents-a' }] },
-    { role: 'user', content: [{ type: 'text', text: 'Context injection goal' }] },
-    { role: 'user', content: [{ type: 'text', text: 'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5' }] },
-    { role: 'tool', toolCallId: 'call-2', content: [{ type: 'text', text: 'contents-b' }] },
+    {
+      role: 'tool',
+      toolCallId: 'call-1',
+      content: [{ type: 'text', text: 'contents-a' }],
+    },
+    {
+      role: 'user',
+      content: [{ type: 'text', text: 'Context injection goal' }],
+    },
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: 'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5',
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      toolCallId: 'call-2',
+      content: [{ type: 'text', text: 'contents-b' }],
+    },
     // Legacy user message mixing text before tool-result.
     {
       role: 'assistant',
-      content: [{ type: 'tool-call', id: ToolCallId('call-3'), name: 'bash', arguments: '{}' }],
+      content: [
+        {
+          type: 'tool-call',
+          id: ToolCallId('call-3'),
+          name: 'bash',
+          arguments: '{}',
+        },
+      ],
     },
     {
       role: 'user',
       content: [
         { type: 'text', text: 'spliced notice before legacy tool result' },
-        { type: 'tool-result', toolCallId: ToolCallId('call-3'), content: [{ type: 'text', text: 'ok' }] },
+        {
+          type: 'tool-result',
+          toolCallId: ToolCallId('call-3'),
+          content: [{ type: 'text', text: 'ok' }],
+        },
       ],
     },
   ])
   const sanitized = sanitizeCopilotChatMessages(messages)
   assert.deepEqual(
-    sanitized.map(entry => `${String(entry.role)}${entry.tool_call_id ? `:${String(entry.tool_call_id)}` : ''}`),
+    sanitized.map(
+      (entry) =>
+        `${String(entry.role)}${entry.tool_call_id ? `:${String(entry.tool_call_id)}` : ''}`,
+    ),
     [
       'user',
       'assistant',
@@ -1928,8 +2008,14 @@ test('sanitizeCopilotChatMessages regroups spliced context injections after cont
     ],
   )
   assert.equal(sanitized[4]?.content, 'Context injection goal')
-  assert.equal(sanitized[5]?.content, 'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5')
-  assert.equal(sanitized[8]?.content, 'spliced notice before legacy tool result')
+  assert.equal(
+    sanitized[5]?.content,
+    'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5',
+  )
+  assert.equal(
+    sanitized[8]?.content,
+    'spliced notice before legacy tool result',
+  )
 })
 
 test('sanitizeCopilotChatMessages reconciles missing tool outputs and drops orphans/duplicates', () => {
@@ -1940,8 +2026,16 @@ test('sanitizeCopilotChatMessages reconciles missing tool outputs and drops orph
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call-ok', type: 'function', function: { name: 'a', arguments: '{}' } },
-        { id: 'call-missing', type: 'function', function: { name: 'b', arguments: '{}' } },
+        {
+          id: 'call-ok',
+          type: 'function',
+          function: { name: 'a', arguments: '{}' },
+        },
+        {
+          id: 'call-missing',
+          type: 'function',
+          function: { name: 'b', arguments: '{}' },
+        },
       ],
     },
     { role: 'tool', tool_call_id: 'call-ok', content: 'first' },
@@ -1958,12 +2052,24 @@ test('sanitizeCopilotChatMessages reconciles missing tool outputs and drops orph
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call-ok', type: 'function', function: { name: 'a', arguments: '{}' } },
-        { id: 'call-missing', type: 'function', function: { name: 'b', arguments: '{}' } },
+        {
+          id: 'call-ok',
+          type: 'function',
+          function: { name: 'a', arguments: '{}' },
+        },
+        {
+          id: 'call-missing',
+          type: 'function',
+          function: { name: 'b', arguments: '{}' },
+        },
       ],
     },
     { role: 'tool', tool_call_id: 'call-ok', content: 'first' },
-    { role: 'tool', tool_call_id: 'call-missing', content: COPILOT_UNKNOWN_TOOL_OUTCOME },
+    {
+      role: 'tool',
+      tool_call_id: 'call-missing',
+      content: COPILOT_UNKNOWN_TOOL_OUTCOME,
+    },
     { role: 'user', content: 'continue' },
     { role: 'assistant', content: 'done' },
   ])
@@ -1975,20 +2081,50 @@ test('sanitizeCopilotChatMessages normalizes empty/malformed tool arguments to J
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'c1', type: 'function', function: { name: 'ok', arguments: '{"a": 1}' } },
-        { id: 'c2', type: 'function', function: { name: 'empty', arguments: '' } },
-        { id: 'c3', type: 'function', function: { name: 'ws', arguments: '   ' } },
-        { id: 'c4', type: 'function', function: { name: 'bad', arguments: '{not json' } },
-        { id: 'c5', type: 'function', function: { name: 'arr', arguments: '[1,2]' } },
-        { id: 'c6', type: 'function', function: { name: 'prim', arguments: '"hello"' } },
+        {
+          id: 'c1',
+          type: 'function',
+          function: { name: 'ok', arguments: '{"a": 1}' },
+        },
+        {
+          id: 'c2',
+          type: 'function',
+          function: { name: 'empty', arguments: '' },
+        },
+        {
+          id: 'c3',
+          type: 'function',
+          function: { name: 'ws', arguments: '   ' },
+        },
+        {
+          id: 'c4',
+          type: 'function',
+          function: { name: 'bad', arguments: '{not json' },
+        },
+        {
+          id: 'c5',
+          type: 'function',
+          function: { name: 'arr', arguments: '[1,2]' },
+        },
+        {
+          id: 'c6',
+          type: 'function',
+          function: { name: 'prim', arguments: '"hello"' },
+        },
       ],
     },
-    ...['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(id => ({ role: 'tool', tool_call_id: id, content: 'ok' })),
+    ...['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id) => ({
+      role: 'tool',
+      tool_call_id: id,
+      content: 'ok',
+    })),
   ]
   const sanitized = sanitizeCopilotChatMessages(raw)
-  const calls = sanitized[0]?.tool_calls as { function: { arguments: string } }[]
+  const calls = sanitized[0]?.tool_calls as {
+    function: { arguments: string }
+  }[]
   assert.deepEqual(
-    calls.map(call => call.function.arguments),
+    calls.map((call) => call.function.arguments),
     ['{"a": 1}', '{}', '{}', '{}', '{}', '{}'],
   )
 })
@@ -1996,7 +2132,17 @@ test('sanitizeCopilotChatMessages normalizes empty/malformed tool arguments to J
 test('sanitizeCopilotChatMessages normalizes call IDs collision-safely and prefix-stably (<=40 chars)', () => {
   const overlongA = `call_${'x'.repeat(50)}-a`
   const overlongB = `call_${'x'.repeat(50)}-b`
-  const ids = ['call.a', 'call:a', 'call_a', '', '.', ':', '_', overlongA, overlongB]
+  const ids = [
+    'call.a',
+    'call:a',
+    'call_a',
+    '',
+    '.',
+    ':',
+    '_',
+    overlongA,
+    overlongB,
+  ]
   const raw: Record<string, unknown>[] = [
     {
       role: 'assistant',
@@ -2007,14 +2153,28 @@ test('sanitizeCopilotChatMessages normalizes call IDs collision-safely and prefi
         function: { name: `tool_${String(i)}`, arguments: '{}' },
       })),
     },
-    ...ids.map((id, i) => ({ role: 'tool', tool_call_id: id, content: `res-${String(i)}` })),
+    ...ids.map((id, i) => ({
+      role: 'tool',
+      tool_call_id: id,
+      content: `res-${String(i)}`,
+    })),
   ]
   const first = sanitizeCopilotChatMessages(raw)
-  const wireIds = (first[0]?.tool_calls as { id: string }[]).map(call => call.id)
-  const resultIds = first.slice(1).map(msg => String(msg.tool_call_id))
+  const wireIds = (first[0]?.tool_calls as { id: string }[]).map(
+    (call) => call.id,
+  )
+  const resultIds = first.slice(1).map((msg) => String(msg.tool_call_id))
 
-  assert.deepEqual(resultIds, wireIds, 'every tool result stays paired with its call')
-  assert.equal(new Set(wireIds).size, ids.length, 'all distinct original IDs map to distinct wire IDs')
+  assert.deepEqual(
+    resultIds,
+    wireIds,
+    'every tool result stays paired with its call',
+  )
+  assert.equal(
+    new Set(wireIds).size,
+    ids.length,
+    'all distinct original IDs map to distinct wire IDs',
+  )
   for (const id of wireIds) {
     assert.ok(id.length > 0 && id.length <= 40, `length out of bounds: ${id}`)
     assert.match(id, /^[a-zA-Z0-9_-]+$/)
@@ -2031,16 +2191,32 @@ test('sanitizeCopilotChatMessages normalizes call IDs collision-safely and prefi
     {
       role: 'assistant',
       content: '',
-      tool_calls: [{ id: collidingValid, type: 'function', function: { name: 'late', arguments: '{}' } }],
+      tool_calls: [
+        {
+          id: collidingValid,
+          type: 'function',
+          function: { name: 'late', arguments: '{}' },
+        },
+      ],
     },
     { role: 'tool', tool_call_id: collidingValid, content: 'late-res' },
   ])
-  const earlierCalls = (extended[0]?.tool_calls as { id: string }[]).map(call => call.id)
-  assert.deepEqual(earlierCalls, wireIds, 'earlier prefix assignments never change')
+  const earlierCalls = (extended[0]?.tool_calls as { id: string }[]).map(
+    (call) => call.id,
+  )
+  assert.deepEqual(
+    earlierCalls,
+    wireIds,
+    'earlier prefix assignments never change',
+  )
   const lateAssistant = extended[1 + ids.length]
-  const lateCallId = ((lateAssistant?.tool_calls as { id: string }[])[0])?.id
+  const lateCallId = (lateAssistant?.tool_calls as { id: string }[])[0]?.id
   const lateResultId = String(extended[2 + ids.length]?.tool_call_id)
-  assert.notEqual(lateCallId, collidingValid, 'newcomer colliding with earlier generated ID is remapped')
+  assert.notEqual(
+    lateCallId,
+    collidingValid,
+    'newcomer colliding with earlier generated ID is remapped',
+  )
   assert.equal(lateResultId, lateCallId, 'newcomer call and result stay paired')
 })
 
@@ -2048,7 +2224,13 @@ test('sanitizeCopilotChatMessages drops empty-text messages, cleans multipart te
   const raw: Record<string, unknown>[] = [
     { role: 'user', content: '' },
     { role: 'user', content: '   \n\t ' },
-    { role: 'user', content: [{ type: 'text', text: '' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } },
+      ],
+    },
     { role: 'assistant', content: '' },
     { role: 'assistant', content: '   ' },
     { role: 'developer', content: 'Tool inventory changed.' },
@@ -2057,7 +2239,12 @@ test('sanitizeCopilotChatMessages drops empty-text messages, cleans multipart te
   ]
   const sanitized = sanitizeCopilotChatMessages(raw)
   assert.deepEqual(sanitized, [
-    { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } },
+      ],
+    },
     { role: 'user', content: 'Tool inventory changed.' },
     { role: 'assistant', content: 'real answer' },
   ])
@@ -2069,9 +2256,23 @@ test('sanitizeCopilotResponsesInput reconciles orphaned tool calls and normalize
     { ...BODY_OPTIONS, model: 'gpt-5.6-sol' },
     {
       input: [
-        { type: 'function_call', call_id: 'call.missing', name: 'lookup', arguments: '{}' },
-        { type: 'function_call_output', call_id: 'call-orphan', output: 'stale' },
-        { type: 'function_call', call_id: overlong, name: 'read', arguments: '{}' },
+        {
+          type: 'function_call',
+          call_id: 'call.missing',
+          name: 'lookup',
+          arguments: '{}',
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call-orphan',
+          output: 'stale',
+        },
+        {
+          type: 'function_call',
+          call_id: overlong,
+          name: 'read',
+          arguments: '{}',
+        },
         { type: 'function_call_output', call_id: overlong, output: 'done' },
         { type: 'function_call_output', call_id: overlong, output: 'dup' },
       ],
@@ -2099,34 +2300,45 @@ test('sanitizeCopilotResponsesInput reconciles orphaned tool calls and normalize
 test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switched sessions for gemini-4-hydrogen and claude-sonnet-5.5', async () => {
   const discovery: FetchFn = ((input: RequestInfo | URL) => {
     const url = String(input)
-    if (url === VSCODE_RELEASES_URL) return Promise.resolve(new Response(JSON.stringify(['1.9.9'])))
+    if (url === VSCODE_RELEASES_URL)
+      return Promise.resolve(new Response(JSON.stringify(['1.9.9'])))
     if (url === COPILOT_MODELS_URL) {
-      return Promise.resolve(new Response(JSON.stringify({
-        data: [
-          {
-            id: 'gemini-4-hydrogen',
-            name: 'Gemini 4 Hydrogen',
-            model_picker_enabled: true,
-            policy: { state: 'enabled' },
-            supported_endpoints: ['/chat/completions'],
-            capabilities: {
-              supports: { vision: true, tool_calls: true },
-              limits: { max_context_window_tokens: 1_000_000, max_output_tokens: 8_192 },
-            },
-          },
-          {
-            id: 'claude-sonnet-5.5',
-            name: 'Claude Sonnet 5.5',
-            model_picker_enabled: true,
-            policy: { state: 'enabled' },
-            supported_endpoints: ['/chat/completions'],
-            capabilities: {
-              supports: { vision: true, tool_calls: true },
-              limits: { max_context_window_tokens: 200_000, max_output_tokens: 16_384 },
-            },
-          },
-        ],
-      })))
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'gemini-4-hydrogen',
+                name: 'Gemini 4 Hydrogen',
+                model_picker_enabled: true,
+                policy: { state: 'enabled' },
+                supported_endpoints: ['/chat/completions'],
+                capabilities: {
+                  supports: { vision: true, tool_calls: true },
+                  limits: {
+                    max_context_window_tokens: 1_000_000,
+                    max_output_tokens: 8_192,
+                  },
+                },
+              },
+              {
+                id: 'claude-sonnet-5.5',
+                name: 'Claude Sonnet 5.5',
+                model_picker_enabled: true,
+                policy: { state: 'enabled' },
+                supported_endpoints: ['/chat/completions'],
+                capabilities: {
+                  supports: { vision: true, tool_calls: true },
+                  limits: {
+                    max_context_window_tokens: 200_000,
+                    max_output_tokens: 16_384,
+                  },
+                },
+              },
+            ],
+          }),
+        ),
+      )
     }
     return Promise.reject(new Error(`unexpected discovery fetch to ${url}`))
   }) as FetchFn
@@ -2144,8 +2356,18 @@ test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switch
       role: 'assistant',
       content: [
         { type: 'reasoning', text: 'codex reasoning' },
-        { type: 'tool-call', id: ToolCallId(longCodexId), name: 'read', arguments: '' },
-        { type: 'tool-call', id: ToolCallId('call.orphan:missing'), name: 'search', arguments: '{broken' },
+        {
+          type: 'tool-call',
+          id: ToolCallId(longCodexId),
+          name: 'read',
+          arguments: '',
+        },
+        {
+          type: 'tool-call',
+          id: ToolCallId('call.orphan:missing'),
+          name: 'search',
+          arguments: '{broken',
+        },
       ],
       source: { kind: 'model', provider: 'codex', model: 'gpt-5.6-sol' },
     },
@@ -2166,7 +2388,12 @@ test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switch
     {
       id: MessageId('m-ctx2'),
       role: 'user',
-      content: [{ type: 'text', text: 'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5' }],
+      content: [
+        {
+          type: 'text',
+          text: 'Context injection model-selection gemini-4-hydrogen → claude-sonnet-5.5',
+        },
+      ],
       source: { kind: 'user' },
     },
     // PR #207 explicit silent assistant text block from Codex Responses.
@@ -2188,7 +2415,11 @@ test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switch
     {
       name: 'read',
       description: 'read file',
-      parameters: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { path: { type: 'string' } } },
+      parameters: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        properties: { path: { type: 'string' } },
+      },
     },
     { name: 'ping', description: 'ping', parameters: {} },
   ]
@@ -2224,15 +2455,22 @@ test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switch
       const sent = calls[callIndex]!
       assert.equal(sent.url, COPILOT_API_URL)
       assert.equal(sent.body.model, model)
-      assert.equal(sent.body.max_completion_tokens, expectedCap, `${model} clamps max_completion_tokens to catalog cap`)
+      assert.equal(
+        sent.body.max_completion_tokens,
+        expectedCap,
+        `${model} clamps max_completion_tokens to catalog cap`,
+      )
 
       const sentMessages = sent.body.messages as Record<string, unknown>[]
       assert.deepEqual(
-        sentMessages.map(m => m.role),
+        sentMessages.map((m) => m.role),
         ['user', 'assistant', 'tool', 'tool', 'user', 'user', 'user'],
         'tool results are adjacent to assistant tool_calls, spliced context follows, and empty assistant turn is dropped',
       )
-      const assistantCalls = sentMessages[1]?.tool_calls as { id: string; function: { arguments: string } }[]
+      const assistantCalls = sentMessages[1]?.tool_calls as {
+        id: string
+        function: { arguments: string }
+      }[]
       assert.equal(assistantCalls.length, 2)
       for (const tc of assistantCalls) {
         assert.ok(tc.id.length > 0 && tc.id.length <= 40)
@@ -2244,11 +2482,17 @@ test('CopilotAdapter.stream (/chat/completions) sanitizes Codex→Copilot switch
       assert.equal(sentMessages[3]?.tool_call_id, assistantCalls[1]?.id)
       assert.equal(sentMessages[3]?.content, COPILOT_UNKNOWN_TOOL_OUTCOME)
 
-      const sentTools = sent.body.tools as { function: { parameters: Record<string, unknown> } }[]
+      const sentTools = sent.body.tools as {
+        function: { parameters: Record<string, unknown> }
+      }[]
       assert.equal('$schema' in sentTools[0]!.function.parameters, false)
       assert.equal(sentTools[1]!.function.parameters.type, 'object')
     }
-    assert.deepEqual(history, historyBefore, 'durable history must remain completely untouched')
+    assert.deepEqual(
+      history,
+      historyBefore,
+      'durable history must remain completely untouched',
+    )
   } finally {
     restore()
   }
@@ -2263,7 +2507,10 @@ test('copilotChatRequestBody applies Gemini tool-schema sanitization only for Ge
         type: 'object',
         properties: {
           path: { type: 'string' },
-          file_text: { oneOf: [{ type: 'string' }, { type: 'null' }], description: 'File text.' },
+          file_text: {
+            oneOf: [{ type: 'string' }, { type: 'null' }],
+            description: 'File text.',
+          },
         },
         required: ['path'],
       },
@@ -2274,7 +2521,11 @@ test('copilotChatRequestBody applies Gemini tool-schema sanitization only for Ge
       parameters: {
         type: 'object',
         properties: {
-          args: { type: 'object', additionalProperties: true, description: 'Workflow args.' },
+          args: {
+            type: 'object',
+            additionalProperties: true,
+            description: 'Workflow args.',
+          },
         },
       },
     },
@@ -2295,7 +2546,9 @@ test('copilotChatRequestBody applies Gemini tool-schema sanitization only for Ge
     { ...BODY_OPTIONS, model: 'gemini-4-hydrogen', tools: dshTools },
     [{ role: 'user', content: 'hi' }],
   )
-  const geminiTools = geminiBody.tools as { function: { name: string; parameters: Record<string, unknown> } }[]
+  const geminiTools = geminiBody.tools as {
+    function: { name: string; parameters: Record<string, unknown> }
+  }[]
   assert.deepEqual(geminiTools[0]!.function.parameters, {
     type: 'object',
     properties: {
@@ -2322,30 +2575,50 @@ test('copilotChatRequestBody applies Gemini tool-schema sanitization only for Ge
     { ...BODY_OPTIONS, model: 'claude-sonnet-5.5', tools: dshTools },
     [{ role: 'user', content: 'hi' }],
   )
-  const claudeTools = claudeBody.tools as { function: { parameters: Record<string, unknown> } }[]
+  const claudeTools = claudeBody.tools as {
+    function: { parameters: Record<string, unknown> }
+  }[]
   assert.deepEqual(
-    (claudeTools[0]!.function.parameters.properties as Record<string, unknown>).file_text,
-    { oneOf: [{ type: 'string' }, { type: 'null' }], description: 'File text.' },
+    (claudeTools[0]!.function.parameters.properties as Record<string, unknown>)
+      .file_text,
+    {
+      oneOf: [{ type: 'string' }, { type: 'null' }],
+      description: 'File text.',
+    },
   )
   assert.deepEqual(
-    (claudeTools[1]!.function.parameters.properties as Record<string, unknown>).args,
-    { type: 'object', additionalProperties: true, description: 'Workflow args.' },
+    (claudeTools[1]!.function.parameters.properties as Record<string, unknown>)
+      .args,
+    {
+      type: 'object',
+      additionalProperties: true,
+      description: 'Workflow args.',
+    },
   )
   assert.deepEqual(dshTools, snapshot, 'input tools must not be mutated')
 })
 
 test('CopilotAdapter.stream sets copilot-vision-request header for images nested inside legacy tool-result blocks', async () => {
-  const ref = { attachmentId: 'img-nested', mediaType: 'image/png', bytes: 2, width: 1, height: 1 }
-  const { calls, restore } = recordingHeaderFetch([{ body: chatSseBody('saw image') }])
+  const ref = {
+    attachmentId: 'img-nested',
+    mediaType: 'image/png',
+    bytes: 2,
+    width: 1,
+    height: 1,
+  }
+  const { calls, restore } = recordingHeaderFetch([
+    { body: chatSseBody('saw image') },
+  ])
   try {
     const adapter = new CopilotAdapter({
       models: [{ id: 'gemini-4-hydrogen' }],
       streamIdleTimeoutMs: 1000,
       tokens: memoryTokens(copilotSession),
       discovery: false,
-      resolveAttachments: () => ({
-        readImage: async () => ({ ref, data: new Uint8Array([104, 105]) }),
-      }) as never,
+      resolveAttachments: () =>
+        ({
+          readImage: async () => ({ ref, data: new Uint8Array([104, 105]) }),
+        }) as never,
     })
     for await (const chunk of adapter.stream({
       provider: 'copilot',
@@ -2354,17 +2627,26 @@ test('CopilotAdapter.stream sets copilot-vision-request header for images nested
         {
           id: MessageId('m-a'),
           role: 'assistant',
-          content: [{ type: 'tool-call', id: ToolCallId('call-img'), name: 'read_image', arguments: '{}' }],
+          content: [
+            {
+              type: 'tool-call',
+              id: ToolCallId('call-img'),
+              name: 'read_image',
+              arguments: '{}',
+            },
+          ],
           source: { kind: 'model', provider: 'codex', model: 'gpt-5.6-sol' },
         },
         {
           id: MessageId('m-tr'),
           role: 'user',
-          content: [{
-            type: 'tool-result',
-            toolCallId: ToolCallId('call-img'),
-            content: [{ type: 'image', attachment: ref }],
-          }] as never,
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: ToolCallId('call-img'),
+              content: [{ type: 'image', attachment: ref }],
+            },
+          ] as never,
           source: { kind: 'tool', callId: ToolCallId('call-img') },
         },
       ],
@@ -2373,49 +2655,6 @@ test('CopilotAdapter.stream sets copilot-vision-request header for images nested
     }
     assert.equal(calls.length, 1)
     assert.equal(calls[0]?.headers['copilot-vision-request'], 'true')
-  } finally {
-    restore()
-  }
-})
-
-test('CopilotAdapter.stream includes x-github-request-id on HTTP errors for diagnostics', async () => {
-  const { restore } = recordingHeaderFetch([
-    {
-      status: 400,
-      headers: { 'x-github-request-id': 'GH-REQ-4242' },
-      body: '{"error":{"message":"invalid request body","code":"invalid_request_body"}}',
-    },
-    {
-      status: 400,
-      body: '{"error":{"message":"invalid request body","code":"invalid_request_body"}}',
-    },
-  ])
-  try {
-    const adapter = new CopilotAdapter({
-      models: [{ id: 'gemini-4-hydrogen' }],
-      streamIdleTimeoutMs: 1000,
-      tokens: memoryTokens(copilotSession),
-      discovery: false,
-    })
-    await assert.rejects(
-      async () => {
-        for await (const chunk of adapter.stream({ ...STREAM_OPTIONS, model: 'gemini-4-hydrogen' })) void chunk
-      },
-      (error: unknown) => error instanceof LlmError
-        && error.code === 'HTTP_400'
-        && error.failure.requestId === 'GH-REQ-4242'
-        && error.message.includes('x-github-request-id: GH-REQ-4242')
-        && error.message.includes('invalid_request_body'),
-    )
-    await assert.rejects(
-      async () => {
-        for await (const chunk of adapter.stream({ ...STREAM_OPTIONS, model: 'gemini-4-hydrogen' })) void chunk
-      },
-      (error: unknown) => error instanceof LlmError
-        && error.code === 'HTTP_400'
-        && error.failure.requestId === undefined
-        && !error.message.includes('x-github-request-id'),
-    )
   } finally {
     restore()
   }

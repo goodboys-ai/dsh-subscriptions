@@ -12,7 +12,14 @@
 type Schema = Record<string, unknown>
 
 const MAX_REF_DEPTH = 32
-const SCALAR_TYPES = new Set(['object', 'array', 'string', 'integer', 'number', 'boolean'])
+const SCALAR_TYPES = new Set([
+  'object',
+  'array',
+  'string',
+  'integer',
+  'number',
+  'boolean',
+])
 const NUMERIC_TYPES = new Set(['integer', 'number'])
 
 function isRecord(value: unknown): value is Schema {
@@ -36,8 +43,18 @@ export function isCopilotGeminiModel(model: string): boolean {
 function isNullSchema(value: unknown): boolean {
   if (!isRecord(value)) return false
   if (value.type === 'null') return true
-  if (Array.isArray(value.type) && value.type.length === 1 && value.type[0] === 'null') return true
-  if (value.const === null && value.type === undefined && value.anyOf === undefined && value.oneOf === undefined) {
+  if (
+    Array.isArray(value.type) &&
+    value.type.length === 1 &&
+    value.type[0] === 'null'
+  )
+    return true
+  if (
+    value.const === null &&
+    value.type === undefined &&
+    value.anyOf === undefined &&
+    value.oneOf === undefined
+  ) {
     return true
   }
   return false
@@ -55,9 +72,24 @@ function lookupLocalRef(root: Schema, ref: string): Schema | undefined {
   return isRecord(current) ? current : undefined
 }
 
-const SUBSCHEMA_MAP_KEYS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'])
+const SUBSCHEMA_MAP_KEYS = new Set([
+  'properties',
+  'patternProperties',
+  '$defs',
+  'definitions',
+  'dependentSchemas',
+])
 const SUBSCHEMA_LIST_KEYS = new Set(['anyOf', 'oneOf', 'allOf', 'prefixItems'])
-const SUBSCHEMA_SINGLE_KEYS = new Set(['items', 'contains', 'not', 'if', 'then', 'else', 'propertyNames', 'contentSchema'])
+const SUBSCHEMA_SINGLE_KEYS = new Set([
+  'items',
+  'contains',
+  'not',
+  'if',
+  'then',
+  'else',
+  'propertyNames',
+  'contentSchema',
+])
 
 /**
  * Resolve local `$ref` pointers (gracefully dropping cyclic or unresolvable
@@ -83,7 +115,12 @@ function preprocessSchema(
       if (target !== undefined) {
         const nextRefs = new Set(refs)
         nextRefs.add(ref)
-        return preprocessSchema({ ...target, ...siblings }, root, nextRefs, depth + 1)
+        return preprocessSchema(
+          { ...target, ...siblings },
+          root,
+          nextRefs,
+          depth + 1,
+        )
       }
     }
     return preprocessSchema(siblings, root, refs, depth + 1)
@@ -92,15 +129,15 @@ function preprocessSchema(
   const out: Schema = {}
   for (const [key, item] of Object.entries(value)) {
     if (
-      key === '$schema'
-      || key === '$id'
-      || key === '$anchor'
-      || key === '$dynamicRef'
-      || key === '$dynamicAnchor'
-      || key === '$defs'
-      || key === 'definitions'
-      || key === '$comment'
-      || key.startsWith('x-')
+      key === '$schema' ||
+      key === '$id' ||
+      key === '$anchor' ||
+      key === '$dynamicRef' ||
+      key === '$dynamicAnchor' ||
+      key === '$defs' ||
+      key === 'definitions' ||
+      key === '$comment' ||
+      key.startsWith('x-')
     ) {
       continue
     }
@@ -119,7 +156,7 @@ function preprocessSchema(
     if (key === 'items') {
       if (Array.isArray(item)) {
         const tuple = item
-          .map(entry => preprocessSchema(entry, root, refs, depth + 1))
+          .map((entry) => preprocessSchema(entry, root, refs, depth + 1))
           .filter((entry): entry is Schema => entry !== undefined)
         out.items = tuple
       } else {
@@ -130,7 +167,7 @@ function preprocessSchema(
     }
     if (SUBSCHEMA_LIST_KEYS.has(key) && Array.isArray(item)) {
       const list = item
-        .map(entry => preprocessSchema(entry, root, refs, depth + 1))
+        .map((entry) => preprocessSchema(entry, root, refs, depth + 1))
         .filter((entry): entry is Schema => entry !== undefined)
       out[key] = list
       continue
@@ -171,7 +208,9 @@ function absorbIntersection(target: Schema, extra: Schema): void {
     if (target[key] === undefined) target[key] = value
   }
   if (isRecord(properties)) {
-    const mergedProps: Schema = isRecord(target.properties) ? { ...target.properties } : {}
+    const mergedProps: Schema = isRecord(target.properties)
+      ? { ...target.properties }
+      : {}
     for (const [name, prop] of Object.entries(properties)) {
       if (!Object.hasOwn(mergedProps, name)) {
         mergedProps[name] = prop
@@ -223,12 +262,19 @@ function expandTypeArray(node: Schema, types: readonly string[]): Schema[] {
 }
 
 /** Merge two normalized schemas of the same scalar type into one widened schema. */
-function mergeSameTypeGroup(typeKey: string, branches: readonly Schema[]): Schema {
+function mergeSameTypeGroup(
+  typeKey: string,
+  branches: readonly Schema[],
+): Schema {
   if (branches.length === 1) return { ...branches[0]! }
 
-  const description = branches.map(b => b.description).find(d => typeof d === 'string' && d.length > 0)
-  const title = branches.map(b => b.title).find(t => typeof t === 'string' && t.length > 0)
-  const nullable = branches.some(b => b.nullable === true)
+  const description = branches
+    .map((b) => b.description)
+    .find((d) => typeof d === 'string' && d.length > 0)
+  const title = branches
+    .map((b) => b.title)
+    .find((t) => typeof t === 'string' && t.length > 0)
+  const nullable = branches.some((b) => b.nullable === true)
 
   if (typeKey === 'object') {
     const properties: Schema = {}
@@ -238,37 +284,50 @@ function mergeSameTypeGroup(typeKey: string, branches: readonly Schema[]): Schem
         if (!isRecord(prop)) continue
         if (!Object.hasOwn(properties, name)) {
           properties[name] = prop
-        } else if (isRecord(properties[name]) && JSON.stringify(properties[name]) !== JSON.stringify(prop)) {
-          properties[name] = mergeUnionBranches([properties[name], prop], false, false)
+        } else if (
+          isRecord(properties[name]) &&
+          JSON.stringify(properties[name]) !== JSON.stringify(prop)
+        ) {
+          properties[name] = mergeUnionBranches(
+            [properties[name], prop],
+            false,
+            false,
+          )
         }
       }
     }
-    const requiredSets = branches.map(branch =>
-      new Set(Array.isArray(branch.required) ? uniqueStrings(branch.required) : []),
+    const requiredSets = branches.map(
+      (branch) =>
+        new Set(
+          Array.isArray(branch.required) ? uniqueStrings(branch.required) : [],
+        ),
     )
-    const sharedRequired = [...(requiredSets[0] ?? [])].filter(name =>
-      Object.hasOwn(properties, name) && requiredSets.every(set => set.has(name)),
+    const sharedRequired = [...(requiredSets[0] ?? [])].filter(
+      (name) =>
+        Object.hasOwn(properties, name) &&
+        requiredSets.every((set) => set.has(name)),
     )
     return {
       type: 'object',
-      ...title === undefined ? {} : { title },
-      ...description === undefined ? {} : { description },
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
       properties,
-      ...sharedRequired.length > 0 ? { required: sharedRequired } : {},
-      ...nullable ? { nullable: true } : {},
+      ...(sharedRequired.length > 0 ? { required: sharedRequired } : {}),
+      ...(nullable ? { nullable: true } : {}),
     }
   }
 
   if (typeKey === 'array') {
-    const itemSchemas = branches
-      .map(branch => (isRecord(branch.items) ? branch.items : { type: 'string' }))
+    const itemSchemas = branches.map((branch) =>
+      isRecord(branch.items) ? branch.items : { type: 'string' },
+    )
     const items = mergeUnionBranches(itemSchemas, false, false)
     return {
       type: 'array',
-      ...title === undefined ? {} : { title },
-      ...description === undefined ? {} : { description },
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
       items,
-      ...nullable ? { nullable: true } : {},
+      ...(nullable ? { nullable: true } : {}),
     }
   }
 
@@ -276,38 +335,50 @@ function mergeSameTypeGroup(typeKey: string, branches: readonly Schema[]): Schem
     // Only keep enum if EVERY branch constrains via string enum; an unconstrained
     // string branch subsumes any enum branch (Copilot Gemini 400s on overlapping
     // scalar anyOf like [{type:"string",enum:[...]}, {type:"string"}]).
-    const allHaveEnums = branches.every(b => Array.isArray(b.enum) && b.enum.length > 0)
+    const allHaveEnums = branches.every(
+      (b) => Array.isArray(b.enum) && b.enum.length > 0,
+    )
     const enumValues = allHaveEnums
-      ? uniqueStrings(branches.flatMap(b => (Array.isArray(b.enum) ? b.enum : [])))
+      ? uniqueStrings(
+          branches.flatMap((b) => (Array.isArray(b.enum) ? b.enum : [])),
+        )
       : []
     return {
       type: 'string',
-      ...title === undefined ? {} : { title },
-      ...description === undefined ? {} : { description },
-      ...enumValues.length > 0 ? { enum: enumValues } : {},
-      ...nullable ? { nullable: true } : {},
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
+      ...(enumValues.length > 0 ? { enum: enumValues } : {}),
+      ...(nullable ? { nullable: true } : {}),
     }
   }
 
   if (typeKey === 'numeric') {
-    const allInteger = branches.every(b => b.type === 'integer')
-    const minimums = branches.map(b => b.minimum).filter((v): v is number => typeof v === 'number')
-    const maximums = branches.map(b => b.maximum).filter((v): v is number => typeof v === 'number')
+    const allInteger = branches.every((b) => b.type === 'integer')
+    const minimums = branches
+      .map((b) => b.minimum)
+      .filter((v): v is number => typeof v === 'number')
+    const maximums = branches
+      .map((b) => b.maximum)
+      .filter((v): v is number => typeof v === 'number')
     return {
       type: allInteger ? 'integer' : 'number',
-      ...title === undefined ? {} : { title },
-      ...description === undefined ? {} : { description },
-      ...minimums.length === branches.length ? { minimum: Math.min(...minimums) } : {},
-      ...maximums.length === branches.length ? { maximum: Math.max(...maximums) } : {},
-      ...nullable ? { nullable: true } : {},
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
+      ...(minimums.length === branches.length
+        ? { minimum: Math.min(...minimums) }
+        : {}),
+      ...(maximums.length === branches.length
+        ? { maximum: Math.max(...maximums) }
+        : {}),
+      ...(nullable ? { nullable: true } : {}),
     }
   }
 
   return {
     type: typeKey,
-    ...title === undefined ? {} : { title },
-    ...description === undefined ? {} : { description },
-    ...nullable ? { nullable: true } : {},
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description }),
+    ...(nullable ? { nullable: true } : {}),
   }
 }
 
@@ -339,13 +410,18 @@ function mergeUnionBranches(
   }
 
   if (isRoot) {
-    const objectBranches = flat.filter(b => b.type === 'object')
-    const merged = objectBranches.length > 0
-      ? mergeSameTypeGroup('object', objectBranches)
-      : { type: 'object', properties: {} }
+    const objectBranches = flat.filter((b) => b.type === 'object')
+    const merged =
+      objectBranches.length > 0
+        ? mergeSameTypeGroup('object', objectBranches)
+        : { type: 'object', properties: {} }
     delete merged.nullable
-    if (annotations?.title !== undefined && merged.title === undefined) merged.title = annotations.title
-    if (annotations?.description !== undefined && merged.description === undefined) {
+    if (annotations?.title !== undefined && merged.title === undefined)
+      merged.title = annotations.title
+    if (
+      annotations?.description !== undefined &&
+      merged.description === undefined
+    ) {
       merged.description = annotations.description
     }
     return merged
@@ -354,9 +430,11 @@ function mergeUnionBranches(
   if (flat.length === 0) {
     return {
       type: 'string',
-      ...annotations?.title === undefined ? {} : { title: annotations.title },
-      ...annotations?.description === undefined ? {} : { description: annotations.description },
-      ...nullable ? { nullable: true } : {},
+      ...(annotations?.title === undefined ? {} : { title: annotations.title }),
+      ...(annotations?.description === undefined
+        ? {}
+        : { description: annotations.description }),
+      ...(nullable ? { nullable: true } : {}),
     }
   }
 
@@ -370,9 +448,13 @@ function mergeUnionBranches(
       // untyped union branch that Copilot Gemini rejects with 400.
       return {
         type: 'string',
-        ...annotations?.title === undefined ? {} : { title: annotations.title },
-        ...annotations?.description === undefined ? {} : { description: annotations.description },
-        ...nullable ? { nullable: true } : {},
+        ...(annotations?.title === undefined
+          ? {}
+          : { title: annotations.title }),
+        ...(annotations?.description === undefined
+          ? {}
+          : { description: annotations.description }),
+        ...(nullable ? { nullable: true } : {}),
       }
     }
     const groupKey = NUMERIC_TYPES.has(rawType) ? 'numeric' : rawType
@@ -381,20 +463,25 @@ function mergeUnionBranches(
     else existing.push(branch)
   }
 
-  const mergedGroups = [...groups.entries()].map(([key, group]) => mergeSameTypeGroup(key, group))
+  const mergedGroups = [...groups.entries()].map(([key, group]) =>
+    mergeSameTypeGroup(key, group),
+  )
   if (mergedGroups.length === 1) {
     const single = { ...mergedGroups[0]! }
     if (nullable) single.nullable = true
     if (annotations?.title !== undefined) single.title = annotations.title
-    if (annotations?.description !== undefined) single.description = annotations.description
+    if (annotations?.description !== undefined)
+      single.description = annotations.description
     return single
   }
 
   // Distinct multi-type union: emit pure `anyOf` (no sibling `type`,
   // `nullable`, `properties`, or `items`, which Copilot Gemini rejects).
   return {
-    ...annotations?.title === undefined ? {} : { title: annotations.title },
-    ...annotations?.description === undefined ? {} : { description: annotations.description },
+    ...(annotations?.title === undefined ? {} : { title: annotations.title }),
+    ...(annotations?.description === undefined
+      ? {}
+      : { description: annotations.description }),
     anyOf: mergedGroups,
   }
 }
@@ -412,10 +499,14 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
     }
   }
 
-  const title = typeof working.title === 'string' && working.title.length > 0 ? working.title : undefined
-  let description = typeof working.description === 'string' && working.description.length > 0
-    ? working.description
-    : undefined
+  const title =
+    typeof working.title === 'string' && working.title.length > 0
+      ? working.title
+      : undefined
+  let description =
+    typeof working.description === 'string' && working.description.length > 0
+      ? working.description
+      : undefined
   let nullable = working.nullable === true
 
   // 2. Normalize tuple arrays (`prefixItems` or array-valued `items`).
@@ -427,10 +518,13 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
   if (tupleItems !== undefined || working.prefixItems !== undefined) {
     delete working.prefixItems
     if (!isRecord(working.items)) {
-      const normalizedTuple = (tupleItems ?? []).map(entry => normalizeNode(entry, false))
-      working.items = normalizedTuple.length > 0
-        ? mergeUnionBranches(normalizedTuple, false, false)
-        : { type: 'string' }
+      const normalizedTuple = (tupleItems ?? []).map((entry) =>
+        normalizeNode(entry, false),
+      )
+      working.items =
+        normalizedTuple.length > 0
+          ? mergeUnionBranches(normalizedTuple, false, false)
+          : { type: 'string' }
     }
     if (working.type === undefined) working.type = 'array'
   }
@@ -445,11 +539,18 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
       if (working.type === undefined) working.type = 'string'
       working.enum = [constValue]
     } else if (typeof constValue === 'number') {
-      if (working.type === undefined) working.type = Number.isInteger(constValue) ? 'integer' : 'number'
-      description = appendDescription(description, `Must be ${String(constValue)}.`)
+      if (working.type === undefined)
+        working.type = Number.isInteger(constValue) ? 'integer' : 'number'
+      description = appendDescription(
+        description,
+        `Must be ${String(constValue)}.`,
+      )
     } else if (typeof constValue === 'boolean') {
       if (working.type === undefined) working.type = 'boolean'
-      description = appendDescription(description, `Must be ${String(constValue)}.`)
+      description = appendDescription(
+        description,
+        `Must be ${String(constValue)}.`,
+      )
     }
   }
 
@@ -457,8 +558,8 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
   //    nullable unions like `str_replace_editor`'s `oneOf: [T, {type: "null"}]`
   //    collapse cleanly to `{ ...T, nullable: true }`.
   const rawUnion = [
-    ...Array.isArray(working.anyOf) ? working.anyOf : [],
-    ...Array.isArray(working.oneOf) ? working.oneOf : [],
+    ...(Array.isArray(working.anyOf) ? working.anyOf : []),
+    ...(Array.isArray(working.oneOf) ? working.oneOf : []),
   ]
   if (rawUnion.length > 0) {
     const nonNullBranches: Schema[] = []
@@ -470,8 +571,8 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
       }
     }
     return mergeUnionBranches(nonNullBranches, nullable, isRoot, {
-      ...title === undefined ? {} : { title },
-      ...description === undefined ? {} : { description },
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
     })
   }
 
@@ -479,18 +580,20 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
   if (Array.isArray(working.type)) {
     const rawTypes = uniqueStrings(working.type)
     if (rawTypes.includes('null')) nullable = true
-    const nonNullTypes = rawTypes.filter(t => t !== 'null' && SCALAR_TYPES.has(t))
+    const nonNullTypes = rawTypes.filter(
+      (t) => t !== 'null' && SCALAR_TYPES.has(t),
+    )
     if (nonNullTypes.length === 0) {
       working.type = 'string'
     } else if (nonNullTypes.length === 1) {
       working.type = nonNullTypes[0]
-    } else if (nonNullTypes.every(t => NUMERIC_TYPES.has(t))) {
+    } else if (nonNullTypes.every((t) => NUMERIC_TYPES.has(t))) {
       working.type = 'number'
     } else {
       const branches = expandTypeArray(working, nonNullTypes)
       return mergeUnionBranches(branches, nullable, isRoot, {
-        ...title === undefined ? {} : { title },
-        ...description === undefined ? {} : { description },
+        ...(title === undefined ? {} : { title }),
+        ...(description === undefined ? {} : { description }),
       })
     }
   }
@@ -508,12 +611,14 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
     const rawEnum = working.enum
     const hasNull = rawEnum.includes(null)
     if (hasNull) nullable = true
-    const nonNull = rawEnum.filter(value => value !== null)
+    const nonNull = rawEnum.filter((value) => value !== null)
 
     if (working.type === 'array') {
       // Enum placed directly on an array belongs on its string items, else drop.
-      if (nonNull.length > 0 && nonNull.every(v => typeof v === 'string')) {
-        const itemsObj: Schema = isRecord(working.items) ? { ...working.items } : { type: 'string' }
+      if (nonNull.length > 0 && nonNull.every((v) => typeof v === 'string')) {
+        const itemsObj: Schema = isRecord(working.items)
+          ? { ...working.items }
+          : { type: 'string' }
         if (itemsObj.type === undefined || itemsObj.type === 'string') {
           itemsObj.type = 'string'
           itemsObj.enum = uniqueStrings(nonNull)
@@ -521,9 +626,9 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
         }
       }
     } else if (
-      nonNull.length > 0
-      && nonNull.every(v => typeof v === 'string')
-      && (working.type === undefined || working.type === 'string')
+      nonNull.length > 0 &&
+      nonNull.every((v) => typeof v === 'string') &&
+      (working.type === undefined || working.type === 'string')
     ) {
       working.type = 'string'
       stringEnum = uniqueStrings(nonNull)
@@ -531,13 +636,19 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
       // Non-string enum (e.g. integer/number/boolean enum): infer scalar type
       // if omitted, drop enum from wire schema, and preserve choices in description.
       if (working.type === undefined) {
-        if (nonNull.every(v => typeof v === 'number' && Number.isInteger(v))) working.type = 'integer'
-        else if (nonNull.every(v => typeof v === 'number')) working.type = 'number'
-        else if (nonNull.every(v => typeof v === 'boolean')) working.type = 'boolean'
+        if (nonNull.every((v) => typeof v === 'number' && Number.isInteger(v)))
+          working.type = 'integer'
+        else if (nonNull.every((v) => typeof v === 'number'))
+          working.type = 'number'
+        else if (nonNull.every((v) => typeof v === 'boolean'))
+          working.type = 'boolean'
         else working.type = 'string'
       }
-      const preview = nonNull.map(v => String(v)).join(', ')
-      description = appendDescription(description, `Allowed values: ${preview}.`)
+      const preview = nonNull.map((v) => String(v)).join(', ')
+      description = appendDescription(
+        description,
+        `Allowed values: ${preview}.`,
+      )
     }
   }
 
@@ -545,13 +656,19 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
   let resolvedType: string
   if (isRoot) {
     resolvedType = 'object'
-  } else if (typeof working.type === 'string' && SCALAR_TYPES.has(working.type)) {
+  } else if (
+    typeof working.type === 'string' &&
+    SCALAR_TYPES.has(working.type)
+  ) {
     resolvedType = working.type
   } else if (isRecord(working.properties)) {
     resolvedType = 'object'
   } else if (isRecord(working.items)) {
     resolvedType = 'array'
-  } else if (typeof working.minimum === 'number' || typeof working.maximum === 'number') {
+  } else if (
+    typeof working.minimum === 'number' ||
+    typeof working.maximum === 'number'
+  ) {
     resolvedType = 'number'
   } else {
     resolvedType = 'string'
@@ -573,11 +690,15 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
     }
     out.properties = properties
     if (Array.isArray(working.required)) {
-      const validRequired = uniqueStrings(working.required).filter(name => Object.hasOwn(properties, name))
+      const validRequired = uniqueStrings(working.required).filter((name) =>
+        Object.hasOwn(properties, name),
+      )
       if (validRequired.length > 0) out.required = validRequired
     }
   } else if (resolvedType === 'array') {
-    out.items = isRecord(working.items) ? normalizeNode(working.items, false) : { type: 'string' }
+    out.items = isRecord(working.items)
+      ? normalizeNode(working.items, false)
+      : { type: 'string' }
     if (typeof working.minItems === 'number') out.minItems = working.minItems
     if (typeof working.maxItems === 'number') out.maxItems = working.maxItems
   } else if (resolvedType === 'string') {
@@ -600,7 +721,9 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
  * @param parameters - tool parameter schema.
  * @returns a Gemini-compatible object-rooted JSON Schema.
  */
-export function sanitizeCopilotGeminiSchema(parameters: Record<string, unknown>): Record<string, unknown> {
+export function sanitizeCopilotGeminiSchema(
+  parameters: Record<string, unknown>,
+): Record<string, unknown> {
   const preprocessed = preprocessSchema(parameters, parameters) ?? {}
   return normalizeNode(preprocessed, true)
 }
@@ -629,9 +752,10 @@ export function sanitizeCopilotGeminiChatTools(
       if (seenNames.has(name)) continue
       seenNames.add(name)
     }
-    const description = typeof fn.description === 'string' && fn.description.trim().length > 0
-      ? fn.description
-      : 'No description provided'
+    const description =
+      typeof fn.description === 'string' && fn.description.trim().length > 0
+        ? fn.description
+        : 'No description provided'
     const parameters = isRecord(fn.parameters)
       ? sanitizeCopilotGeminiSchema(fn.parameters)
       : { type: 'object', properties: {} }

@@ -35,7 +35,10 @@ import type { ProviderId } from '../auth/store.js'
 import type { PoolAdapter } from './pool.js'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { resolveImages } from '../translate/resolved.js'
-import type { TranslatableBlock, TranslatableMessage } from '../translate/resolved.js'
+import type {
+  TranslatableBlock,
+  TranslatableMessage,
+} from '../translate/resolved.js'
 import {
   streamChatCompletions,
   toChatMessages,
@@ -537,7 +540,8 @@ const COPILOT_CALL_ID_PREFIX = 'call_'
 const COPILOT_CALL_ID_PATTERN = /^[a-zA-Z0-9_-]+$/
 
 /** Text marking a repaired tool output as an unknown outcome; the model must verify before retrying. */
-export const COPILOT_UNKNOWN_TOOL_OUTCOME = 'The tool call has no recorded result. Its outcome is unknown; verify external state before retrying any operation that may have side effects.'
+export const COPILOT_UNKNOWN_TOOL_OUTCOME =
+  'The tool call has no recorded result. Its outcome is unknown; verify external state before retrying any operation that may have side effects.'
 
 /**
  * The output cap for one Copilot model: configuration may lower the default,
@@ -549,19 +553,25 @@ function copilotMaxTokens(
   discovered: DiscoveredModel | undefined,
 ): number {
   const outputLimit = discovered?.maxOutputTokens
-  const preferred = configured?.maxTokens ?? outputLimit ?? COPILOT_DEFAULT_MAX_TOKENS
-  return outputLimit === undefined ? preferred : Math.min(preferred, outputLimit)
+  const preferred =
+    configured?.maxTokens ?? outputLimit ?? COPILOT_DEFAULT_MAX_TOKENS
+  return outputLimit === undefined
+    ? preferred
+    : Math.min(preferred, outputLimit)
 }
 
 /** Whether any block (including nested legacy `tool-result` blocks) carries an image. */
 function hasImageBlock(blocks: readonly TranslatableBlock[]): boolean {
-  return blocks.some(block => block.type === 'image'
-    || (block.type === 'tool-result' && hasImageBlock(block.content)))
+  return blocks.some(
+    (block) =>
+      block.type === 'image' ||
+      (block.type === 'tool-result' && hasImageBlock(block.content)),
+  )
 }
 
 /** Whether any message in the request carries image input (top-level or inside tool results). */
 function hasVisionBlocks(messages: readonly TranslatableMessage[]): boolean {
-  return messages.some(message => hasImageBlock(message.content))
+  return messages.some((message) => hasImageBlock(message.content))
 }
 
 /**
@@ -571,7 +581,9 @@ function hasVisionBlocks(messages: readonly TranslatableMessage[]): boolean {
  * histories). Invalid, empty, overlong, or colliding IDs receive deterministic
  * SHA-256-derived wire IDs without altering any earlier assignment.
  */
-function createCopilotCallIdNormalizer(maxLength: number): (rawId: string) => string {
+function createCopilotCallIdNormalizer(
+  maxLength: number,
+): (rawId: string) => string {
   const mapping = new Map<string, string>()
   const used = new Set<string>()
   const hashLength = maxLength - COPILOT_CALL_ID_PREFIX.length
@@ -579,10 +591,10 @@ function createCopilotCallIdNormalizer(maxLength: number): (rawId: string) => st
     const existing = mapping.get(rawId)
     if (existing !== undefined) return existing
     if (
-      rawId.length > 0
-      && rawId.length <= maxLength
-      && COPILOT_CALL_ID_PATTERN.test(rawId)
-      && !used.has(rawId)
+      rawId.length > 0 &&
+      rawId.length <= maxLength &&
+      COPILOT_CALL_ID_PATTERN.test(rawId) &&
+      !used.has(rawId)
     ) {
       mapping.set(rawId, rawId)
       used.add(rawId)
@@ -615,7 +627,11 @@ function normalizeChatToolArguments(raw: unknown): string {
   if (trimmed.length === 0) return '{}'
   try {
     const parsed: unknown = JSON.parse(trimmed)
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
       return raw
     }
   } catch {
@@ -660,7 +676,9 @@ function filterNonEmptyContentParts(parts: readonly unknown[]): unknown[] {
 export function sanitizeCopilotChatMessages(
   messages: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  const normalizeId = createCopilotCallIdNormalizer(COPILOT_CHAT_CALL_ID_MAX_LENGTH)
+  const normalizeId = createCopilotCallIdNormalizer(
+    COPILOT_CHAT_CALL_ID_MAX_LENGTH,
+  )
   const cleaned: Record<string, unknown>[] = []
   for (const message of messages) {
     const role = message.role
@@ -691,7 +709,11 @@ export function sanitizeCopilotChatMessages(
     if (role === 'tool') {
       if (typeof message.tool_call_id !== 'string') continue
       const nextId = normalizeId(message.tool_call_id)
-      cleaned.push(nextId === message.tool_call_id ? message : { ...message, tool_call_id: nextId })
+      cleaned.push(
+        nextId === message.tool_call_id
+          ? message
+          : { ...message, tool_call_id: nextId },
+      )
       continue
     }
     if (role === 'assistant') {
@@ -706,7 +728,11 @@ export function sanitizeCopilotChatMessages(
         } else if (Array.isArray(content)) {
           const filtered = filterNonEmptyContentParts(content)
           if (filtered.length === 0) continue
-          cleaned.push(filtered.length === content.length ? message : { ...message, content: filtered })
+          cleaned.push(
+            filtered.length === content.length
+              ? message
+              : { ...message, content: filtered },
+          )
         }
         continue
       }
@@ -714,10 +740,14 @@ export function sanitizeCopilotChatMessages(
       const normalizedCalls = rawCalls.map((call) => {
         const rawId = typeof call.id === 'string' ? call.id : ''
         const nextId = normalizeId(rawId)
-        const fn = typeof call.function === 'object' && call.function !== null
-          ? (call.function as Record<string, unknown>)
-          : undefined
-        const nextArgs = fn === undefined ? undefined : normalizeChatToolArguments(fn.arguments)
+        const fn =
+          typeof call.function === 'object' && call.function !== null
+            ? (call.function as Record<string, unknown>)
+            : undefined
+        const nextArgs =
+          fn === undefined
+            ? undefined
+            : normalizeChatToolArguments(fn.arguments)
         const idChanged = nextId !== call.id
         const argsChanged = fn !== undefined && nextArgs !== fn.arguments
         if (!idChanged && !argsChanged) return call
@@ -725,10 +755,14 @@ export function sanitizeCopilotChatMessages(
         return {
           ...call,
           id: nextId,
-          ...fn === undefined ? {} : { function: argsChanged ? { ...fn, arguments: nextArgs } : fn },
+          ...(fn === undefined
+            ? {}
+            : { function: argsChanged ? { ...fn, arguments: nextArgs } : fn }),
         }
       })
-      cleaned.push(callsChanged ? { ...message, tool_calls: normalizedCalls } : message)
+      cleaned.push(
+        callsChanged ? { ...message, tool_calls: normalizedCalls } : message,
+      )
       continue
     }
     cleaned.push(message)
@@ -743,9 +777,10 @@ export function sanitizeCopilotChatMessages(
       index += 1
       continue
     }
-    const toolCalls = current.role === 'assistant' && Array.isArray(current.tool_calls)
-      ? (current.tool_calls as Record<string, unknown>[])
-      : undefined
+    const toolCalls =
+      current.role === 'assistant' && Array.isArray(current.tool_calls)
+        ? (current.tool_calls as Record<string, unknown>[])
+        : undefined
     if (toolCalls === undefined || toolCalls.length === 0) {
       out.push(current)
       index += 1
@@ -767,7 +802,8 @@ export function sanitizeCopilotChatMessages(
     while (index < cleaned.length && cleaned[index]!.role !== 'assistant') {
       const next = cleaned[index]!
       if (next.role === 'tool') {
-        const id = typeof next.tool_call_id === 'string' ? next.tool_call_id : undefined
+        const id =
+          typeof next.tool_call_id === 'string' ? next.tool_call_id : undefined
         if (id !== undefined && expectedSet.has(id) && !answered.has(id)) {
           answered.add(id)
           matchedTools.push(next)
@@ -804,10 +840,14 @@ export function sanitizeCopilotChatMessages(
 export function sanitizeCopilotResponsesInput(
   input: ResponsesRequestInput['input'],
 ): ResponsesRequestInput['input'] {
-  const normalizeId = createCopilotCallIdNormalizer(COPILOT_RESPONSES_CALL_ID_MAX_LENGTH)
+  const normalizeId = createCopilotCallIdNormalizer(
+    COPILOT_RESPONSES_CALL_ID_MAX_LENGTH,
+  )
   const normalized = input.map((item) => {
-    if ((item.type === 'function_call' || item.type === 'function_call_output')
-      && typeof item.call_id === 'string') {
+    if (
+      (item.type === 'function_call' || item.type === 'function_call_output') &&
+      typeof item.call_id === 'string'
+    ) {
       const nextId = normalizeId(item.call_id)
       return nextId === item.call_id ? item : { ...item, call_id: nextId }
     }
@@ -819,20 +859,31 @@ export function sanitizeCopilotResponsesInput(
   for (const item of normalized) {
     if (item.type === 'function_call' && typeof item.call_id === 'string') {
       calls.add(item.call_id)
-    } else if (item.type === 'function_call_output' && typeof item.call_id === 'string') {
+    } else if (
+      item.type === 'function_call_output' &&
+      typeof item.call_id === 'string'
+    ) {
       if (outputs.has(item.call_id)) hasDuplicateOutput = true
       outputs.add(item.call_id)
     }
   }
-  const missing = new Set([...calls].filter(callId => !outputs.has(callId)))
-  if (missing.size === 0 && !hasDuplicateOutput && [...outputs].every(callId => calls.has(callId))) {
+  const missing = new Set([...calls].filter((callId) => !outputs.has(callId)))
+  if (
+    missing.size === 0 &&
+    !hasDuplicateOutput &&
+    [...outputs].every((callId) => calls.has(callId))
+  ) {
     return normalized
   }
   const balanced: ResponsesRequestInput['input'] = []
   const emittedOutputs = new Set<string>()
   for (const item of normalized) {
     if (item.type === 'function_call_output') {
-      if (typeof item.call_id !== 'string' || !calls.has(item.call_id) || emittedOutputs.has(item.call_id)) {
+      if (
+        typeof item.call_id !== 'string' ||
+        !calls.has(item.call_id) ||
+        emittedOutputs.has(item.call_id)
+      ) {
         continue
       }
       emittedOutputs.add(item.call_id)
@@ -840,7 +891,11 @@ export function sanitizeCopilotResponsesInput(
       continue
     }
     balanced.push(item)
-    if (item.type === 'function_call' && typeof item.call_id === 'string' && missing.delete(item.call_id)) {
+    if (
+      item.type === 'function_call' &&
+      typeof item.call_id === 'string' &&
+      missing.delete(item.call_id)
+    ) {
       emittedOutputs.add(item.call_id)
       balanced.push({
         type: 'function_call_output',
@@ -865,11 +920,12 @@ export function copilotChatRequestBody(
   options: GenerateOptions,
   messages: Record<string, unknown>[],
 ): Record<string, unknown> {
-  const tools = options.tools !== undefined && options.tools.length > 0
-    ? (isCopilotGeminiModel(options.model)
+  const tools =
+    options.tools !== undefined && options.tools.length > 0
+      ? isCopilotGeminiModel(options.model)
         ? sanitizeCopilotGeminiChatTools(toChatTools(options.tools))
-        : toChatTools(options.tools))
-    : undefined
+        : toChatTools(options.tools)
+      : undefined
   return {
     model: options.model,
     messages: sanitizeCopilotChatMessages(messages),

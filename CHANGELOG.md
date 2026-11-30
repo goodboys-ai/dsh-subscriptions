@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.13 — 2026-11-30
+
+- **Copilot cross-provider histories are sanitized at the adapter boundary.**
+  Chat Completions and Responses requests now reconcile missing, orphan, and
+  duplicate tool calls, preserve tool-result pairing through spliced messages,
+  normalize ids and JSON object arguments, drop empty messages, and honor
+  discovered output-token ceilings without changing durable history.
+- **Copilot Gemini accepts DSH tool schemas.** A Gemini-only schema sanitizer
+  handles nullable unions, nested objects, local references, unsupported
+  keywords, and duplicate tool names without mutating caller schemas or changing
+  other Copilot models.
+- **Upstream review advanced to `a48f740`.** Both Copilot fixes are ported while
+  preserving redacted diagnostics and `hostFetch`. Upstream release mechanics
+  are not adopted.
+
 ## v0.3.12 — 2026-11-27
 
 - **Claude CLI absence is quiet again.** When no local Claude Code executable
