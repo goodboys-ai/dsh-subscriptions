@@ -338,6 +338,56 @@ test('preserves common sibling properties and required fields on root and nested
   assert.deepEqual(fn.parameters, sanitized)
 })
 
+test('merges common constraints before filtering required-only branches', () => {
+  const schema: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      path: { type: 'string' },
+      content: { type: 'string' },
+      payload: {
+        type: 'object',
+        properties: { id: { type: 'string' }, note: { type: 'string' } },
+        required: ['id'],
+        anyOf: [{ required: ['id'] }, { required: ['note'] }],
+      },
+    },
+    required: ['path'],
+    anyOf: [{ required: ['path'] }, { required: ['content'] }],
+  }
+  const snapshot = structuredClone(schema)
+  const sanitized = sanitizeCopilotGeminiSchema(schema)
+  const properties = sanitized.properties as Record<
+    string,
+    Record<string, unknown>
+  >
+  assert.deepEqual(properties.path, { type: 'string' })
+  assert.deepEqual(properties.content, { type: 'string' })
+  assert.ok((sanitized.required as string[]).includes('path'))
+  const nested = properties.payload!
+  const nestedProperties = nested.properties as Record<string, unknown>
+  assert.deepEqual(nestedProperties.id, { type: 'string' })
+  assert.deepEqual(nestedProperties.note, { type: 'string' })
+  assert.ok((nested.required as string[]).includes('id'))
+  assert.deepEqual(schema, snapshot)
+
+  const options = {
+    provider: 'copilot',
+    model: 'gemini-4-hydrogen',
+    messages: [],
+    tools: [
+      {
+        name: 'required_only_union',
+        description: 'Exercise required-only branches.',
+        parameters: schema,
+      },
+    ],
+  } as GenerateOptions
+  const body = copilotChatRequestBody(options, [])
+  const tools = body.tools as Record<string, unknown>[]
+  const fn = tools[0]!.function as Record<string, unknown>
+  assert.deepEqual(fn.parameters, sanitized)
+})
+
 test('handles bare arrays, tuple prefixItems, array enums, non-string enums, $ref/$defs, cycles, x-*, and bad required', () => {
   const schema: Record<string, unknown> = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',

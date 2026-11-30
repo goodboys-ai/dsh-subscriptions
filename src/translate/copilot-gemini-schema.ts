@@ -562,18 +562,17 @@ function normalizeNode(input: Schema, isRoot: boolean): Schema {
     ...(Array.isArray(working.oneOf) ? working.oneOf : []),
   ]
   if (rawUnion.length > 0) {
-    // Union siblings are common constraints, not disposable metadata. Normalize
-    // them once, then intersect them with every branch before merging branches.
+    // Union siblings are common constraints, not disposable metadata. Merge them
+    // into each preprocessed branch BEFORE type inference and required filtering;
+    // a required-only branch must see the common property definitions first.
     const { anyOf: _anyOf, oneOf: _oneOf, ...common } = working
-    const shared = normalizeNode(common, false)
     const nonNullBranches: Schema[] = []
     for (const branch of rawUnion) {
       if (isNullSchema(branch)) {
         nullable = true
       } else if (isRecord(branch)) {
-        const normalized = normalizeNode(branch, false)
-        absorbIntersection(normalized, shared)
-        nonNullBranches.push(normalized)
+        absorbIntersection(branch, common)
+        nonNullBranches.push(normalizeNode(branch, false))
       }
     }
     return mergeUnionBranches(nonNullBranches, nullable, isRoot, {
