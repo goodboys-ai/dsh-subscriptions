@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "3381cc1a",
+    "sha": "a48f7407",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-11-27",
+  "updatedAt": "2026-11-30",
   "entries": [
     {
       "upstream": "527f4d90",
@@ -1206,6 +1206,35 @@
       "status": "not-applicable",
       "area": "docs",
       "reason": "Upstream-only documentation layout. The fork keeps its own compatibility/testing/Agent Notes structure and refreshes the two upstream README snapshots without importing the new doc tree."
+    },
+    {
+      "upstream": "648d078",
+      "subject": "fix(copilot): sanitize cross-provider chat/responses request bodies (#224)",
+      "status": "ported",
+      "area": "copilot",
+      "forkCommits": ["9a9307e"],
+      "evidence": {
+        "test": "test/copilot.spec.ts"
+      },
+      "reason": "Ports request-local reconciliation, ID/argument normalization, output ceilings and nested-image vision detection while preserving hostFetch and redacted errors. The optional raw x-github-request-id diagnostic passthrough and its test are deliberately not adopted."
+    },
+    {
+      "upstream": "dfd1f20",
+      "subject": "fix(copilot): sanitize tool JSON schemas for Copilot Gemini models (#224)",
+      "status": "ported",
+      "area": "copilot",
+      "forkCommits": ["4c95170"],
+      "evidence": {
+        "test": "test/copilot-gemini-schema.spec.ts"
+      },
+      "reason": "Adds the Gemini-only chat schema sanitizer and regression suite without mutating caller schemas or changing other Copilot models."
+    },
+    {
+      "upstream": "a48f740",
+      "subject": "chore: release v0.9.16",
+      "status": "not-applicable",
+      "area": "release",
+      "reason": "Upstream release versioning does not apply; the fork uses its independent plugin version and bounded peer policy."
     }
   ]
 }
