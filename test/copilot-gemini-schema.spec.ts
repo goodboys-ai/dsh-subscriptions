@@ -8,6 +8,8 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { copilotChatRequestBody } from '../src/providers/copilot.js'
 import {
   isCopilotGeminiModel,
   sanitizeCopilotGeminiChatTools,
@@ -263,6 +265,77 @@ test('folds disjoint object unions, overlapping scalar anyOf, sibling type+anyOf
     },
     required: ['kind'],
   })
+})
+
+test('preserves common sibling properties and required fields on root and nested unions', () => {
+  const schema: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      path: { type: 'string' },
+      payload: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+        anyOf: [
+          {
+            properties: { action: { const: 'read' } },
+            required: ['action'],
+          },
+          {
+            properties: {
+              action: { const: 'write' },
+              text: { type: 'string' },
+            },
+            required: ['action', 'text'],
+          },
+        ],
+      },
+    },
+    required: ['path'],
+    anyOf: [
+      {
+        properties: { mode: { const: 'read' } },
+        required: ['mode'],
+      },
+      {
+        properties: { mode: { const: 'write' }, text: { type: 'string' } },
+        required: ['mode', 'text'],
+      },
+    ],
+  }
+  const snapshot = structuredClone(schema)
+  const sanitized = sanitizeCopilotGeminiSchema(schema)
+  const properties = sanitized.properties as Record<
+    string,
+    Record<string, unknown>
+  >
+  assert.deepEqual(properties.path, { type: 'string' })
+  assert.ok((sanitized.required as string[]).includes('path'))
+  assert.ok((sanitized.required as string[]).includes('mode'))
+  const nested = properties.payload!
+  const nestedProperties = nested.properties as Record<string, unknown>
+  assert.deepEqual(nestedProperties.id, { type: 'string' })
+  assert.ok((nested.required as string[]).includes('id'))
+  assert.ok((nested.required as string[]).includes('action'))
+  assert.deepEqual(schema, snapshot, 'caller schema must remain unchanged')
+
+  // Exercise the actual request builder, not only the standalone sanitizer.
+  const options = {
+    provider: 'copilot',
+    model: 'gemini-4-hydrogen',
+    messages: [],
+    tools: [
+      {
+        name: 'write_file',
+        description: 'Write a file.',
+        parameters: schema,
+      },
+    ],
+  } as GenerateOptions
+  const body = copilotChatRequestBody(options, [])
+  const tools = body.tools as Record<string, unknown>[]
+  const fn = tools[0]!.function as Record<string, unknown>
+  assert.deepEqual(fn.parameters, sanitized)
 })
 
 test('handles bare arrays, tuple prefixItems, array enums, non-string enums, $ref/$defs, cycles, x-*, and bad required', () => {
