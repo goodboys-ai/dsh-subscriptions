@@ -1223,7 +1223,7 @@
       "subject": "fix(copilot): sanitize tool JSON schemas for Copilot Gemini models (#224)",
       "status": "ported",
       "area": "copilot",
-      "forkCommits": ["4c95170", "e40ebe8"],
+      "forkCommits": ["4c95170", "e40ebe8", "933ec88"],
       "evidence": {
         "test": "test/copilot-gemini-schema.spec.ts"
       },
