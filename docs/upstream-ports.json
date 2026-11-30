@@ -1223,11 +1223,11 @@
       "subject": "fix(copilot): sanitize tool JSON schemas for Copilot Gemini models (#224)",
       "status": "ported",
       "area": "copilot",
-      "forkCommits": ["4c95170"],
+      "forkCommits": ["4c95170", "e40ebe8"],
       "evidence": {
         "test": "test/copilot-gemini-schema.spec.ts"
       },
-      "reason": "Adds the Gemini-only chat schema sanitizer and regression suite without mutating caller schemas or changing other Copilot models."
+      "reason": "Adds the Gemini-only chat schema sanitizer and regression suite without mutating caller schemas or changing other Copilot models. The follow-up preserves common sibling properties/required constraints when merging union branches."
     },
     {
       "upstream": "a48f740",
