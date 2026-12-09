@@ -336,6 +336,22 @@ test('Magpie classifies cancellation and timeout while reading the MCP body', as
   })
 })
 
+test('Magpie attempts a selected loopback gateway and reports transport failure', async () => {
+  let calls = 0
+  const search = provider(async () => {
+    calls += 1
+    throw new Error('offline')
+  })
+  assert.equal(search.available(), true)
+  assert.equal(await search.ready(), true)
+  await assert.rejects(
+    search.search({ query: 'q' }),
+    (error: unknown) =>
+      (error as { code?: string }).code === 'MAGPIE_SEARCH_TRANSPORT',
+  )
+  assert.equal(calls, 1)
+})
+
 test('Magpie availability validates configuration without a network probe', async () => {
   const invalid = provider(async () => mcpResponse(), {
     baseURL: 'file:///tmp/magpie',

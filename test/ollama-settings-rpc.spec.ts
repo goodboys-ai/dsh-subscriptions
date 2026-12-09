@@ -115,7 +115,7 @@ interface Candidate {
 async function mount(
   options: {
     ollamaModels?: { id: string; name?: string }[]
-    magpie?: { web: boolean; baseURL?: string; apiKeyRef?: string }
+    magpie?: { baseURL?: string; apiKeyRef?: string }
   } = {},
 ): Promise<{ handler: FakeConnectionHandler; fake: FakeLlm; web: FakeWeb }> {
   process.env.DSH_HOME = HOME
@@ -490,15 +490,19 @@ test('saving the reference and base URL moves usage to the same target', async (
   }
 })
 
-test('Magpie native web search registration is opt-in and uses its live config', async () => {
-  const disabled = await mount()
+test('Magpie native web search always registers and uses its live config', async () => {
+  const local = await mount()
+  const localProvider = local.web.search.find(
+    (provider) => provider.id === 'magpie',
+  )
+  assert.ok(localProvider !== undefined)
   assert.equal(
-    disabled.web.search.some((provider) => provider.id === 'magpie'),
-    false,
+    localProvider.available(),
+    true,
+    'local gateway needs no enablement switch',
   )
   const enabled = await mount({
     magpie: {
-      web: true,
       baseURL: 'https://magpie.fixture.invalid/proxy/v1',
       apiKeyRef: 'CUSTOM_MAGPIE_KEY',
     },
@@ -537,22 +541,24 @@ test('Magpie native web search registration is opt-in and uses its live config',
 
 test('the web switch registers the providers once and gates them live', async () => {
   const { handler, web } = await mount()
-  // Off by default: nothing joins the web seam.
-  assert.deepEqual([web.search.length, web.fetch.length], [0, 0])
+  const ollamaSearch = () =>
+    web.search.filter((provider) => provider.id === 'ollama-cloud')
+  // Off by default: no Ollama provider joins the web seam; Magpie is unrelated.
+  assert.deepEqual([ollamaSearch().length, web.fetch.length], [0, 0])
   await call(handler, 'ollamaSetSettings', { settings: { web: true } })
   await tick()
-  assert.deepEqual([web.search.length, web.fetch.length], [1, 1])
-  assert.equal(web.search[0]?.available(), true)
+  assert.deepEqual([ollamaSearch().length, web.fetch.length], [1, 1])
+  assert.equal(ollamaSearch()[0]?.available(), true)
   assert.equal(web.fetch[0]?.available(), true)
   // Turning it off gates the existing registration instead of removing it.
   await call(handler, 'ollamaSetSettings', { settings: { web: false } })
   await tick()
-  assert.deepEqual([web.search.length, web.fetch.length], [1, 1])
-  assert.equal(web.search[0]?.available(), false)
+  assert.deepEqual([ollamaSearch().length, web.fetch.length], [1, 1])
+  assert.equal(ollamaSearch()[0]?.available(), false)
   assert.equal(web.fetch[0]?.available(), false)
   // Back on: still one registration, available again.
   await call(handler, 'ollamaSetSettings', { settings: { web: true } })
   await tick()
-  assert.deepEqual([web.search.length, web.fetch.length], [1, 1])
-  assert.equal(web.search[0]?.available(), true)
+  assert.deepEqual([ollamaSearch().length, web.fetch.length], [1, 1])
+  assert.equal(ollamaSearch()[0]?.available(), true)
 })

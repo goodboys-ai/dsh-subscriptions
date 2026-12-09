@@ -301,7 +301,7 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
   async ready(): Promise<boolean> {
     try {
       const base = normalizedSearchBase(this.options)
-      if (!magpieRequiresCredential(base)) return true
+      if (!magpieRequiresCredential(base)) return this.available()
       const key = await this.options.apiKey()
       return key !== undefined && key !== ''
     } catch {

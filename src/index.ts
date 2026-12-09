@@ -289,18 +289,12 @@ export interface Config {
      */
     web?: boolean
   }
-  /** Magpie subscription usage and optional web-search gateway; no model route. */
+  /** Magpie subscription usage and native web-search gateway; no model route. */
   magpie?: {
     /** Credential reference naming the gateway key (default MAGPIE_GATEWAY_KEY). */
     apiKeyRef?: string
     /** OpenAI-compatible base URL (default http://127.0.0.1:3425/v1). */
     baseURL?: string
-    /**
-     * Register Magpie's web-search MCP endpoint as DSH's `magpie` search
-     * provider (default false). Opt-in prevents a new provider from changing
-     * automatic selection in an existing profile.
-     */
-    web?: boolean
   }
   /** Same-subscription account pools (and optional extra tier models). */
   pool?: {
@@ -380,7 +374,6 @@ export const Config: z<Config> = z.object({
   magpie: z.object({
     apiKeyRef: z.string().default(DEFAULT_MAGPIE_API_KEY_REF),
     baseURL: z.string().default(DEFAULT_MAGPIE_BASE_URL),
-    web: z.boolean().default(false),
   }),
   pool: z.object({
     enabled: z.boolean().default(true),
@@ -1836,21 +1829,18 @@ export function apply(ctx: Context, config: Config): void {
     })
   }
   syncOllamaWeb()
-  // Magpie search is opt-in for the same reason as Ollama: adding another
-  // available provider must not silently change an existing profile's web
-  // selection. The provider itself reads the endpoint and key per call.
-  if (config.magpie?.web === true) {
-    ctx.inject(['web'], (webCtx) => {
-      webCtx.web.registerSearchProvider(
-        new MagpieWebSearchProvider({
-          apiKey: async () =>
-            (await resolveExternalCredential?.(magpieApiKeyRef()))?.value,
-          baseURL: magpieBaseURL,
-          fetchFn: hostFetch,
-        }),
-      )
-    })
-  }
+  // Always supply Magpie as a search provider. Selecting it means attempting
+  // the configured gateway; reachability is reported by the search itself.
+  ctx.inject(['web'], (webCtx) => {
+    webCtx.web.registerSearchProvider(
+      new MagpieWebSearchProvider({
+        apiKey: async () =>
+          (await resolveExternalCredential?.(magpieApiKeyRef()))?.value,
+        baseURL: magpieBaseURL,
+        fetchFn: hostFetch,
+      }),
+    )
+  })
   const externalUsage = new ExternalUsageController(
     async (name) => resolveExternalCredential?.(name),
     hostFetch,
