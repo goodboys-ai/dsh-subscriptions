@@ -1,0 +1,77 @@
+# Agent Note: Route native DSH search through Magpie
+
+Status: implemented
+
+## Problem
+
+DSH's native `web_search` tool selects a provider through `ctx.web`,
+independently of the chat model's route. A session using a Magpie model
+therefore does not use Magpie for search. Magpie already owns upstream search
+selection and vendor credentials, while the subscriptions plugin only read its
+quota endpoint.
+
+## Decision
+
+The optional `magpie.web` config registers a `magpie` implementation of DSH's
+`WebSearchProvider`. The default is false so installing or upgrading the plugin
+cannot change automatic provider selection in an existing profile. A user who
+opts in selects **Magpie** in DSH's web-search settings; the plugin does not pin
+that selection itself.
+
+The provider sends one JSON-RPC `tools/call` request to
+`/mcp/magpie/web-search`, derived from the existing Magpie base URL by removing
+the trailing `/v1` and preserving any reverse-proxy prefix. It reuses the quota
+integration's gateway credential reference and loopback exception. Remote
+searches require HTTPS and a key with web-search MCP access. Availability
+validates only local configuration; `ready()` checks a remote key without
+probing the gateway. JSON and SSE MCP replies are accepted. Redirects, oversized
+bodies, malformed envelopes, MCP errors, rate limits, and missing endpoints have
+separate fixed diagnostics that do not copy upstream error text. Credential
+resolution, request headers, and response-body reads share the same cancellation
+and timeout boundary.
+
+Magpie's current MCP reply carries numbered search results as text rather than a
+structured source array. The provider preserves the full text and extracts
+HTTP(S) citations from numbered plain and Markdown links. Unrecognized layouts
+retain the answer with fewer source cards. DSH's seam still enforces its result
+cap. This change registers search only; fetch selection remains unchanged.
+
+## Alternatives considered
+
+**Spawn `magpie tool web_search` for every query.** The CLI already reaches the
+same running gateway, but process startup, output limits, cancellation, and
+error classification would duplicate concerns that the HTTP MCP endpoint already
+exposes. Direct MCP calls also let tests use the existing fetch fakes.
+
+**Register Magpie as an ordinary MCP tool.** This requires no provider adapter,
+but leaves DSH's native provider selection and citation UI on another backend.
+The native provider keeps one model-facing `web_search` contract; an ordinary
+MCP connection remains an option outside this plugin.
+
+**Call Magpie's selected upstream directly.** That would reproduce Magpie's
+account choice, credentials, fallback, and quota policy in DSH. The gateway
+adapter deliberately leaves those decisions with Magpie.
+
+**Wait for structured Magpie citations.** The present text response already
+contains the answer and URLs. Conservative citation extraction ships that value
+now without inventing fields; a future structured response can replace the
+parser without changing DSH's provider interface.
+
+## Consequences
+
+Magpie can serve DSH's stock search tool without sharing upstream vendor
+credentials with the plugin. Search cost, upstream identity, freshness, and
+fallback behavior remain Magpie's responsibility. Remote gateway keys need MCP
+permission in addition to quota access. The text-to-citation adapter is tied to
+Magpie's current numbered layouts, although the raw answer survives layout
+changes. Search availability does not prove that the gateway is running. SSE
+replies are read to EOF; a server that keeps the stream open after its matching
+response reaches the request timeout instead of completing incrementally.
+
+Unit tests cover MCP request construction, JSON and SSE replies, credential and
+proxy-prefix handling, cancellation and timeouts through response-body reads,
+response normalization, native seam selection and caps, and opt-in registration
+with its configured endpoint and credential reference. A live local Magpie
+`0.1.5860` search through the built provider returned content and a native
+citation. Live registration in a restarted DSH profile remains a separate
+verification step.

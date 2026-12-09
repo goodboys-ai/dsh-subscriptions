@@ -21,6 +21,7 @@ import { ProviderAccountManager } from './ProviderAccountManager.js'
 import { providerSettingsCss } from './provider-settings-styles.js'
 import { ExternalUsageCards } from './ExternalUsageCards.js'
 import { OllamaCard } from './OllamaCard.js'
+import { MagpieUsageCards } from './MagpieUsageCards.js'
 import { UsageMeter } from './UsageMeter.js'
 import { quotaText, useQuotaClock } from './quota-display.js'
 import {
@@ -55,6 +56,8 @@ export interface AccountStatus {
   account?: string
   expiresAt?: number
   plan?: string
+  /** Magpie card kind, when this account came through the gateway. */
+  kind?: string
   isDefault: boolean
 }
 
@@ -97,12 +100,19 @@ export interface UsageWindow {
   displayStartsAt?: number
 }
 
+export interface UsageCredit {
+  label?: string
+  text: string
+  kind?: 'balance' | 'text'
+}
+
 /** `usage` endpoint value: the node half owns this shape. */
 export interface ProviderUsage {
   observedAt?: number
   stale?: boolean
   supported: boolean
   windows?: UsageWindow[]
+  credits?: UsageCredit[]
   plan?: string
   /**
    * Banked limit-reset grants. Codex entries carry id/expiry only. Claude
@@ -1173,6 +1183,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         )
       })}
       <OllamaCard rpc={rpc} t={t} />
+      <MagpieUsageCards rpc={rpc} t={t} />
       <ExternalUsageCards rpc={rpc} t={t} />
       {managedProvider && (
         <ProviderAccountManager

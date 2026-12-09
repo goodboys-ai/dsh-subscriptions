@@ -22,7 +22,7 @@
  * every user-visible string goes through the locale `t` of the
  * 'settings.subscriptions' namespace.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ComponentType, CSSProperties } from 'react'
 import { subscriptionChromeCss } from './provider-settings-styles.js'
 import { createPortal } from 'react-dom'
@@ -43,9 +43,11 @@ import type {
   ProviderStatus,
   ProviderUsage,
   SubscriptionProvider,
+  UsageCredit,
   UsageWindow,
 } from './SubscriptionsSection.js'
 import type { ModelDirectoriesLike } from './SpeedSelect.js'
+import type { MagpieUsage } from '../providers/magpie-usage.js'
 import { en } from './locales.js'
 import type { SubscriptionsKey } from './locales.js'
 import { hostIcon } from './host-icons.js'
@@ -56,6 +58,8 @@ import {
   useQuotaDisplayMode,
 } from './usage-badge-preferences.js'
 import { visibleUsageWindows } from './usage-window-filter.js'
+import { magpieAccountKindLabel, magpieCreditLabel } from './magpie-display.js'
+import { USAGE_FRESHNESS_MS } from './usage-pace.js'
 
 /** DSH renamed the data icon in 0.1.7; retain older supported hosts too. */
 export function usageBadgeIcon(icons: {
@@ -104,9 +108,11 @@ export interface AccountUsageDisplay {
   /** Display handle (email / login), when the provider reports one. */
   account?: string
   plan?: string
+  kind?: string
   /** The account direct routes serve; the collapsed pill reads this one. */
   isDefault: boolean
   windows: UsageWindow[]
+  credits?: UsageCredit[]
   observedAt?: number | undefined
   stale?: boolean | undefined
 }
@@ -124,8 +130,7 @@ export function pillAccountOf(d: ProviderUsageDisplay): AccountUsageDisplay {
   return d.accounts.find((a) => a.isDefault) ?? d.accounts[0]!
 }
 
-/** Brand display names (short form for the compact badge). */
-export type BadgeProvider =
+type BaseBadgeProvider =
   | SubscriptionProvider
   | 'opencode-go'
   | 'kimi-coding'
@@ -133,7 +138,10 @@ export type BadgeProvider =
   | 'minimax-cn'
   | 'ollama-cloud'
 
-const PROVIDER_NAMES: Record<BadgeProvider, string> = {
+/** Magpie providers are discovered at runtime and keep their own display rows. */
+export type BadgeProvider = BaseBadgeProvider | `magpie-${string}`
+
+const PROVIDER_NAMES: Record<BaseBadgeProvider, string> = {
   codex: 'Codex',
   claude: 'Claude',
   grok: 'Grok',
@@ -146,9 +154,29 @@ const PROVIDER_NAMES: Record<BadgeProvider, string> = {
   'ollama-cloud': 'Ollama Cloud',
 }
 
+export function isMagpieBadgeProvider(
+  provider: string,
+): provider is `magpie-${string}` {
+  return provider.startsWith('magpie-')
+}
+
+function isMagpieModelProvider(provider: string | undefined): boolean {
+  return (
+    provider === 'magpie' ||
+    provider === 'magpie-responses' ||
+    provider === 'magpie-anthropic'
+  )
+}
+
+function magpieBadgeProvider(provider: string): `magpie-${string}` {
+  return `magpie-${encodeURIComponent(provider)}`
+}
+
 export interface UsageRosterEntry {
   provider: BadgeProvider
   account: AccountStatus
+  /** Required for dynamic Magpie providers; fixed providers use their brand table. */
+  providerName?: string
 }
 
 /** Key of one account's cached windows: `provider:accountKey`. */
@@ -170,25 +198,33 @@ export function groupUsageDisplays(
   roster: readonly UsageRosterEntry[],
   windowsOf: ReadonlyMap<string, UsageWindow[]>,
   plans: ReadonlyMap<string, string>,
+  creditsOf: ReadonlyMap<string, UsageCredit[]> = new Map(),
 ): ProviderUsageDisplay[] {
   const byProvider = new Map<BadgeProvider, ProviderUsageDisplay>()
-  for (const { provider, account } of roster) {
+  for (const { provider, account, providerName } of roster) {
     const key = usageKeyOf(provider, account)
     const windows = windowsOf.get(key)
-    if (windows === undefined) continue
+    const credits = creditsOf.get(key)
+    if (windows === undefined && credits === undefined) continue
     const plan = plans.get(key) ?? account.plan
     const row: AccountUsageDisplay = {
       key: account.key,
       isDefault: account.isDefault,
       ...(account.account === undefined ? {} : { account: account.account }),
       ...(plan === undefined ? {} : { plan }),
-      windows,
+      ...(account.kind === undefined ? {} : { kind: account.kind }),
+      windows: windows ?? [],
+      ...(credits === undefined ? {} : { credits }),
     }
     const display = byProvider.get(provider)
     if (display === undefined)
       byProvider.set(provider, {
         provider,
-        name: PROVIDER_NAMES[provider],
+        name:
+          providerName ??
+          (Object.hasOwn(PROVIDER_NAMES, provider)
+            ? PROVIDER_NAMES[provider as BaseBadgeProvider]
+            : provider),
         accounts: [row],
       })
     else display.accounts.push(row)
@@ -196,11 +232,13 @@ export function groupUsageDisplays(
   return [...byProvider.values()]
 }
 
-/** Read each account source independently so a failing endpoint cannot hide the others. */
+/** Read each source independently; one Magpie response supplies all its providers at once. */
 export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
   roster: UsageRosterEntry[]
   refreshed: Set<BadgeProvider>
   visibleModels: Map<BadgeProvider, string[]>
+  preloadedUsage: Map<string, ProviderUsage>
+  magpieState: 'loaded' | 'cleared' | 'unavailable'
 }> {
   const [subscriptions, external] = await Promise.allSettled([
     callSubscriptionsAuth<{
@@ -208,7 +246,12 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
     }>(rpc, 'status', {}),
     callSubscriptionsAuth<
       Record<
-        'opencode-go' | 'kimi-code' | 'minimax' | 'minimax-cn' | 'ollama-cloud',
+        | 'opencode-go'
+        | 'kimi-code'
+        | 'minimax'
+        | 'minimax-cn'
+        | 'ollama-cloud'
+        | 'magpie',
         { configured: boolean }
       >
     >(rpc, 'externalStatus', {}),
@@ -216,6 +259,8 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
   const roster: UsageRosterEntry[] = []
   const refreshed = new Set<BadgeProvider>()
   const visibleModels = new Map<BadgeProvider, string[]>()
+  const preloadedUsage = new Map<string, ProviderUsage>()
+  let magpieState: 'loaded' | 'cleared' | 'unavailable' = 'unavailable'
   if (subscriptions.status === 'fulfilled') {
     for (const provider of [
       'codex',
@@ -246,14 +291,67 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
           account: { key: source, isDefault: true },
         })
     }
+    if (external.value.magpie?.configured !== true) {
+      magpieState = 'cleared'
+    } else {
+      try {
+        const value = await callSubscriptionsAuth<MagpieUsage>(
+          rpc,
+          'externalUsage',
+          { source: 'magpie' },
+        )
+        magpieState = value.supported ? 'loaded' : 'cleared'
+        if (value.supported) {
+          for (const provider of value.providers ?? []) {
+            const badgeProvider = magpieBadgeProvider(provider.id)
+            refreshed.add(badgeProvider)
+            const providerName = `${provider.name} (Magpie)`
+            for (const account of provider.accounts) {
+              const status: AccountStatus = {
+                key: account.key,
+                isDefault: false,
+                ...(account.account === undefined
+                  ? {}
+                  : { account: account.account }),
+                ...(account.plan === undefined ? {} : { plan: account.plan }),
+                kind: account.kind,
+              }
+              roster.push({
+                provider: badgeProvider,
+                account: status,
+                providerName,
+              })
+              preloadedUsage.set(usageKeyOf(badgeProvider, status), account)
+            }
+          }
+        }
+      } catch {
+        // Preserve the previous dynamic providers and mark them stale below.
+        magpieState = 'unavailable'
+      }
+    }
   }
-  return { roster, refreshed, visibleModels }
+  return { roster, refreshed, visibleModels, preloadedUsage, magpieState }
 }
 
 export async function usageOf(
   rpc: ConnectionHandle['rpc'],
   { provider, account }: UsageRosterEntry,
 ): Promise<ProviderUsage> {
+  if (isMagpieBadgeProvider(provider)) {
+    const value = await callSubscriptionsAuth<MagpieUsage>(
+      rpc,
+      'externalUsage',
+      { source: 'magpie' },
+    )
+    const providerId = decodeURIComponent(provider.slice('magpie-'.length))
+    const accountUsage = value.providers
+      ?.find((entry) => entry.id === providerId)
+      ?.accounts.find((entry) => entry.key === account.key)
+    if (accountUsage === undefined)
+      throw new Error('Magpie account is no longer available')
+    return accountUsage
+  }
   if (
     provider === 'opencode-go' ||
     provider === 'kimi-coding' ||
@@ -367,7 +465,11 @@ export function compactSegment(
   t: Translate = fallbackTranslate,
   mode: QuotaDisplayMode = 'used',
 ): string {
-  const windows = pillAccountOf(d).windows
+  const account = pillAccountOf(d)
+  const windows = account.windows
+  if (windows.length === 0 && (account.credits?.length ?? 0) > 0) {
+    return `${d.name} ${account.credits![0]!.text}`
+  }
   if (d.provider === 'antigravity') {
     const matching =
       model === undefined ? [] : windows.filter((w) => w.scope === model)
@@ -413,13 +515,25 @@ export function compactSegment(
 
 type ModelSelection = { provider: string; model: string }
 
+export function currentDisplay(
+  displays: readonly ProviderUsageDisplay[],
+  current: string | undefined,
+): ProviderUsageDisplay | undefined {
+  if (isMagpieModelProvider(current)) {
+    // The server puts the most recently serving Magpie provider first.
+    return displays.find((display) => isMagpieBadgeProvider(display.provider))
+  }
+  return displays.find((display) => display.provider === current)
+}
+
 /** Remember only the most recent subscription in this view, including its model scope. */
 export function retainSubscriptionSelection(
   previous: ModelSelection | undefined,
   current: ModelSelection | undefined,
 ): ModelSelection | undefined {
   return current !== undefined &&
-    Object.hasOwn(PROVIDER_NAMES, current.provider)
+    (Object.hasOwn(PROVIDER_NAMES, current.provider) ||
+      isMagpieModelProvider(current.provider))
     ? current
     : previous
 }
@@ -429,7 +543,7 @@ export function collapsedDisplays(
   displays: readonly ProviderUsageDisplay[],
   current: string | undefined,
 ): readonly ProviderUsageDisplay[] {
-  const match = displays.find((d) => d.provider === current)
+  const match = currentDisplay(displays, current)
   return match === undefined ? [] : [match]
 }
 
@@ -451,7 +565,7 @@ export function rotatingDisplay(
   step: number,
 ): readonly ProviderUsageDisplay[] {
   if (displays.length === 0) return []
-  const match = displays.find((d) => d.provider === current)
+  const match = currentDisplay(displays, current)
   if (match !== undefined) return [match]
   const index = Number.isFinite(step) ? Math.floor(step) : 0
   return [
@@ -464,7 +578,7 @@ export function expandedDisplays(
   displays: readonly ProviderUsageDisplay[],
   current: string | undefined,
 ): readonly ProviderUsageDisplay[] {
-  const match = displays.find((d) => d.provider === current)
+  const match = currentDisplay(displays, current)
   return match === undefined
     ? displays
     : [match, ...displays.filter((d) => d !== match)]
@@ -572,6 +686,7 @@ export function SubscriptionUsageBadge({
   // unsupported. Observation metadata (freshness) shares this lifecycle: an
   // entry is dropped wherever its windows are dropped.
   const lastKnownRef = useRef(new Map<string, UsageWindow[]>())
+  const lastCreditsRef = useRef(new Map<string, UsageCredit[]>())
   const observationsRef = useRef(
     new Map<string, { observedAt?: number | undefined; stale: boolean }>(),
   )
@@ -580,28 +695,37 @@ export function SubscriptionUsageBadge({
     if (rpc === undefined || inflightRef.current) return
     inflightRef.current = true
     try {
-      const { roster, refreshed, visibleModels } = await loadBadgeRoster(rpc)
+      const { roster, refreshed, visibleModels, preloadedUsage, magpieState } =
+        await loadBadgeRoster(rpc)
       if (!mountedRef.current) return
 
       const lastKnown = lastKnownRef.current
+      const lastCredits = lastCreditsRef.current
       // Drop last-known state for anything no longer logged in — that is a
       // real signal, unlike a fetch failure.
       const live = new Set(
         roster.map(({ provider, account }) => usageKeyOf(provider, account)),
       )
       for (const key of lastKnown.keys()) {
+        const provider = key.split(':', 1)[0] as BadgeProvider
+        const removedMagpieProvider =
+          magpieState !== 'unavailable' && isMagpieBadgeProvider(provider)
         if (
-          refreshed.has(key.split(':', 1)[0] as BadgeProvider) &&
+          (refreshed.has(provider) || removedMagpieProvider) &&
           !live.has(key)
         ) {
           lastKnown.delete(key)
+          lastCredits.delete(key)
           observationsRef.current.delete(key)
         }
       }
 
       const results = await Promise.allSettled(
         roster.map(async ({ provider, account }) => {
-          const usage = await usageOf(rpc, { provider, account })
+          const key = usageKeyOf(provider, account)
+          const usage =
+            preloadedUsage.get(key) ??
+            (await usageOf(rpc, { provider, account }))
           return { provider, account, usage }
         }),
       )
@@ -620,9 +744,24 @@ export function SubscriptionUsageBadge({
         const { provider, account, usage } = r.value
         const key = usageKeyOf(provider, account)
         if (usage.plan !== undefined) plans.set(key, usage.plan)
-        if (!usage.supported || !usage.windows || usage.windows.length === 0) {
+        const hasCredits =
+          usage.credits !== undefined && usage.credits.length > 0
+        if (hasCredits) lastCredits.set(key, usage.credits!)
+        else lastCredits.delete(key)
+        if (!usage.supported) {
           lastKnown.delete(key)
+          lastCredits.delete(key)
           observationsRef.current.delete(key)
+          continue
+        }
+        if (!usage.windows || usage.windows.length === 0) {
+          lastKnown.delete(key)
+          if (hasCredits) {
+            observationsRef.current.set(key, {
+              observedAt: usage.observedAt ?? Date.now(),
+              stale: usage.stale === true,
+            })
+          } else observationsRef.current.delete(key)
           continue
         }
         lastKnown.set(key, usage.windows)
@@ -633,24 +772,33 @@ export function SubscriptionUsageBadge({
       }
 
       setDisplays((previous) => [
-        ...groupUsageDisplays(roster, lastKnown, plans).map((display) => ({
-          ...display,
-          accounts: display.accounts.map((account) => ({
-            ...account,
-            // Filter only the display row, not lastKnown: restoring visibility
-            // must work even when the next usage request fails and uses cache.
-            windows: visibleUsageWindows(
-              display.provider,
-              account.windows,
-              visibleModels.get(display.provider),
-            ),
-            ...observationsRef.current.get(
-              `${display.provider}:${account.key}`,
-            ),
-          })),
-        })),
+        ...groupUsageDisplays(roster, lastKnown, plans, lastCredits).map(
+          (display) => ({
+            ...display,
+            accounts: display.accounts.map((account) => ({
+              ...account,
+              // Filter only the display row, not lastKnown: restoring visibility
+              // must work even when the next usage request fails and uses cache.
+              windows: visibleUsageWindows(
+                display.provider,
+                account.windows,
+                visibleModels.get(display.provider),
+              ),
+              ...observationsRef.current.get(
+                `${display.provider}:${account.key}`,
+              ),
+            })),
+          }),
+        ),
         ...previous
-          .filter((display) => !refreshed.has(display.provider))
+          .filter(
+            (display) =>
+              !refreshed.has(display.provider) &&
+              !(
+                magpieState !== 'unavailable' &&
+                isMagpieBadgeProvider(display.provider)
+              ),
+          )
           .map((display) => ({
             ...display,
             accounts: display.accounts.map((account) => ({
@@ -835,6 +983,10 @@ export function SubscriptionUsageBadge({
         : undefined
       : badgeSelection?.model
   const expanded = expandedDisplays(displays, dialogProvider)
+  const currentDialogProvider = currentDisplay(
+    expanded,
+    dialogProvider,
+  )?.provider
   const title = translate('usageBadgeTitle')
 
   const toggle = (): void => {
@@ -890,7 +1042,7 @@ export function SubscriptionUsageBadge({
                 <div style={styles.providerRow}>
                   <span style={styles.providerName}>
                     {d.name}
-                    {d.provider === current && (
+                    {d.provider === currentDialogProvider && (
                       <span style={styles.currentTag}>
                         {translate('usageBadgeCurrent')}
                       </span>
@@ -917,10 +1069,13 @@ export function SubscriptionUsageBadge({
                     <AccountWindows
                       key={`${d.provider}:${dialogModel ?? ''}`}
                       windows={account.windows}
+                      credits={account.credits}
                       observedAt={account.observedAt}
                       stale={account.stale}
                       model={
-                        d.provider === dialogProvider ? dialogModel : undefined
+                        d.provider === currentDialogProvider
+                          ? dialogModel
+                          : undefined
                       }
                       provider={d.provider}
                       translate={translate}
@@ -997,11 +1152,10 @@ export function CodexExhaustionNotice({
 }
 
 /**
- * One account's handle and plan: `★ ys@example.com · 计划：pro`. The star
- * marks the default account (the one direct routes serve and the collapsed
- * pill reads), the same glyph Settings → 订阅 uses.
+ * One account's handle, Magpie kind, and plan. The kind is a fallback identity
+ * for gateway accounts without an alias, so parallel rows never render empty.
  */
-function AccountMeta({
+export function AccountMeta({
   account,
   translate,
 }: {
@@ -1010,6 +1164,9 @@ function AccountMeta({
 }) {
   const parts = [
     account.account,
+    account.kind === undefined
+      ? undefined
+      : magpieAccountKindLabel(translate, account.kind),
     account.plan === undefined
       ? undefined
       : translate('usagePlan', { plan: account.plan }),
@@ -1026,9 +1183,24 @@ function AccountMeta({
   )
 }
 
+export function creditObservationStale(
+  observedAt: number | undefined,
+  stale: boolean | undefined,
+  now: number,
+): boolean {
+  return (
+    stale === true ||
+    observedAt === undefined ||
+    !Number.isFinite(observedAt) ||
+    observedAt > now ||
+    now - observedAt > USAGE_FRESHNESS_MS
+  )
+}
+
 /** Preview each account independently; remaining visible quotas stay accessible. */
 export function AccountWindows({
   windows,
+  credits = [],
   model,
   provider,
   translate,
@@ -1036,15 +1208,33 @@ export function AccountWindows({
   stale,
 }: {
   windows: readonly UsageWindow[]
+  credits?: readonly UsageCredit[] | undefined
   model: string | undefined
   provider?: BadgeProvider
   translate: Translate
   observedAt?: number | undefined
   stale?: boolean | undefined
 }) {
+  const now = useQuotaClock()
+  const creditsStale = creditObservationStale(observedAt, stale, now)
+  const creditRows = credits.length > 0 && (
+    <dl style={styles.details}>
+      {credits.map((credit, index) => (
+        <Fragment key={index}>
+          <dt style={styles.dt}>{magpieCreditLabel(translate, credit)}</dt>
+          <dd style={styles.dd}>
+            {credit.text}
+            {creditsStale ? ` · ${translate('usageMeterStale')}` : ''}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
   if (windows.length === 0)
     return (
-      <p style={styles.providerMeta}>{translate('usageNoVisibleModels')}</p>
+      creditRows || (
+        <p style={styles.providerMeta}>{translate('usageNoVisibleModels')}</p>
+      )
     )
   const { shown, hidden } = previewWindows(windows, model, provider)
   const rows = (items: readonly UsageWindow[]) => (
@@ -1063,6 +1253,7 @@ export function AccountWindows({
   )
   return (
     <>
+      {creditRows}
       {rows(shown)}
       {hidden.length > 0 && (
         <details style={styles.moreWindows}>

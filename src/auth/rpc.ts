@@ -17,6 +17,7 @@ import type { ProviderUsage } from '../providers/common.js'
 import type { CliVersion } from '../providers/npm-cli-version.js'
 import { EXTERNAL_USAGE_SOURCES } from '../providers/external-usage-controller.js'
 import type {
+  ExternalUsageResult,
   ExternalUsageSource,
   ExternalUsageStatus,
 } from '../providers/external-usage-controller.js'
@@ -259,7 +260,8 @@ export interface ExternalUsageRpcController {
   usage(
     source: ExternalUsageSource,
     signal: AbortSignal,
-  ): Promise<ProviderUsage>
+    force?: boolean,
+  ): Promise<ExternalUsageResult>
 }
 
 /** One model in the Ollama Cloud picker catalog, with its capability flags. */
@@ -739,7 +741,11 @@ async function dispatch(
         )
       }
       return ok(
-        await externalUsage.usage(source as ExternalUsageSource, signal),
+        await externalUsage.usage(
+          source as ExternalUsageSource,
+          signal,
+          readForce(payload),
+        ),
       )
     }
     case 'ollamaSettings':

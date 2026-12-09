@@ -42,7 +42,9 @@ trap 'echo "HOST E2E HARNESS FAILURE: setup command failed at line $LINENO: $BAS
 
 # Inherited process environment wins over $DSH_HOME/.credentials.yaml.
 # Drop these names so a developer shell cannot supply a real key.
-unset OPENCODE_GO_API_KEY KIMI_CODING_API_KEY MINIMAX_API_KEY MINIMAX_CN_API_KEY OLLAMA_API_KEY || true
+unset OPENCODE_GO_API_KEY KIMI_CODING_API_KEY MINIMAX_API_KEY MINIMAX_CN_API_KEY OLLAMA_API_KEY MAGPIE_GATEWAY_KEY || true
+# The fake remote URL keeps the run away from a developer's real loopback Magpie.
+export MAGPIE_GATEWAY_KEY=fake-magpie-key
 # Share millisecond bounds between the preload and driver, even across processes.
 export HOST_E2E_FIXTURE_NOW="${HOST_E2E_FIXTURE_NOW:-$(node -e 'process.stdout.write(String(Date.now()))')}"
 
@@ -158,6 +160,10 @@ cat > "$PATCH" <<YAML
 - id: workspace-controller
   config:
     documentsDirectory: $E2E_HOME/documents
+- id: llm-subscriptions
+  config:
+    magpie:
+      baseURL: https://magpie.fixture.invalid/v1
 YAML
 
 # 3. Boot the web UI on an OS-picked port with the network preload. The

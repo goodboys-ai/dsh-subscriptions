@@ -23,6 +23,8 @@ export const USAGE_PERCENT = {
   'opencode-go': { name: 'OpenCode Go', percent: 66 },
   'kimi-coding': { name: 'Kimi Code', percent: 77 },
   'ollama-cloud': { name: 'Ollama Cloud', percent: 88 },
+  'magpie-claude': { name: 'Claude Code (Magpie)', percent: 55 },
+  'magpie-codex': { name: 'Codex (Magpie)', percent: 65 },
 }
 
 /** The collapsed pill for the selected Codex model: the default account's 5-hour window. */
@@ -217,6 +219,54 @@ export const FIXTURE_REQUESTS = {
         balance_usd: 100 - USAGE_PERCENT['ollama-cloud'].percent,
         allowance_usd: 100,
       },
+    },
+    required: true,
+  },
+  'GET https://magpie.fixture.invalid/v1/magpie/quotas': {
+    credential: ['authorization', 'Bearer fake-magpie-key'],
+    body: {
+      object: 'list',
+      data: [
+        {
+          provider: 'claude',
+          name: 'Claude Code',
+          kind: 'subscription',
+          plan: 'ultra',
+          user: 'fixture@example.invalid',
+          windows: [
+            {
+              name: '5 hours',
+              used: USAGE_PERCENT['magpie-claude'].percent,
+              remaining: 100 - USAGE_PERCENT['magpie-claude'].percent,
+              resetsAt: new Date(fixtureNow + 4 * 60 * 60_000).toISOString(),
+            },
+          ],
+          readAt: new Date(fixtureNow).toISOString(),
+        },
+        {
+          provider: 'codex',
+          name: 'Codex',
+          kind: 'subscription',
+          plan: 'pro',
+          user: 'fixture-codex@example.invalid',
+          balance: '4321.00 credits',
+          windows: [
+            {
+              name: 'Image generation',
+              display: 'Unknown',
+              text: true,
+              lane: 'images',
+            },
+            {
+              name: '7 days',
+              used: USAGE_PERCENT['magpie-codex'].percent,
+              remaining: 100 - USAGE_PERCENT['magpie-codex'].percent,
+              resetsAt: new Date(fixtureNow + 5 * 86_400_000).toISOString(),
+            },
+          ],
+          readAt: new Date(fixtureNow).toISOString(),
+        },
+      ],
     },
     required: true,
   },

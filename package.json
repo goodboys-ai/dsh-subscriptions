@@ -25,7 +25,8 @@
     "github-copilot",
     "google-antigravity",
     "opencode-go",
-    "kimi-code"
+    "kimi-code",
+    "magpie"
   ],
   "type": "module",
   "main": "lib/index.js",

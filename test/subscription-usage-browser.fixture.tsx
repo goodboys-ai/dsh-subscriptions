@@ -109,10 +109,39 @@ const rpc = {
             'minimax',
             'minimax-cn',
             'ollama-cloud',
+            'magpie',
           ].map((source) => [source, { configured: showExternal }]),
         ),
       }
-    if (method.endsWith('.externalUsage'))
+    if (method.endsWith('.externalUsage')) {
+      if (payload.source === 'magpie')
+        return {
+          ok: true,
+          value: {
+            supported: true,
+            providers: [
+              {
+                id: 'fixture',
+                name: 'Fixture Provider',
+                accounts: [
+                  {
+                    key: 'fixture-account',
+                    kind: 'subscription',
+                    account: 'magpie@example.invalid',
+                    supported: true,
+                    windows: [
+                      {
+                        kind: 'weekly',
+                        usedPercent: 13,
+                        resetsAt: Date.now() - 1000,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }
       return {
         ok: true,
         value: {
@@ -126,6 +155,7 @@ const rpc = {
           ],
         },
       }
+    }
     if (method.endsWith('.ollamaSettings'))
       return {
         ok: true,

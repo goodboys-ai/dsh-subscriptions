@@ -42,7 +42,7 @@ trap 'echo "SMOKE SETUP FAILURE: command failed at line $LINENO: $BASH_COMMAND" 
 
 # Inherited process environment wins over $DSH_HOME/.credentials.yaml. The
 # logged-out checks need these unset, and a developer shell may export them.
-unset OPENCODE_GO_API_KEY KIMI_CODING_API_KEY || true
+unset OPENCODE_GO_API_KEY KIMI_CODING_API_KEY MAGPIE_GATEWAY_KEY || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

@@ -39,6 +39,11 @@ import { BadRequest, registerAuthRpc } from './auth/rpc.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { ExternalUsageController } from './providers/external-usage-controller.js'
 import {
+  DEFAULT_MAGPIE_API_KEY_REF,
+  DEFAULT_MAGPIE_BASE_URL,
+} from './providers/magpie-usage.js'
+import { MagpieWebSearchProvider } from './providers/magpie-search.js'
+import {
   OllamaAdapter,
   DEFAULT_OLLAMA_API_KEY_REF,
   DEFAULT_OLLAMA_BASE_URL,
@@ -202,6 +207,7 @@ import { ModelSpeeds } from './model-speeds.js'
 export type {
   ModelEntry,
   ProviderUsage,
+  UsageCredit,
   UsageWindow,
 } from './providers/common.js'
 export type { RateLimitConfig, RateLimitWait } from './providers/rate-limit.js'
@@ -283,6 +289,19 @@ export interface Config {
      */
     web?: boolean
   }
+  /** Magpie subscription usage and optional web-search gateway; no model route. */
+  magpie?: {
+    /** Credential reference naming the gateway key (default MAGPIE_GATEWAY_KEY). */
+    apiKeyRef?: string
+    /** OpenAI-compatible base URL (default http://127.0.0.1:3425/v1). */
+    baseURL?: string
+    /**
+     * Register Magpie's web-search MCP endpoint as DSH's `magpie` search
+     * provider (default false). Opt-in prevents a new provider from changing
+     * automatic selection in an existing profile.
+     */
+    web?: boolean
+  }
   /** Same-subscription account pools (and optional extra tier models). */
   pool?: {
     /** Enable account pooling (default true; needs ≥2 accounts of one provider). */
@@ -356,6 +375,11 @@ export const Config: z<Config> = z.object({
     apiKeyRef: z.string().default(DEFAULT_OLLAMA_API_KEY_REF),
     baseURL: z.string().default(DEFAULT_OLLAMA_BASE_URL),
     models: z.array(modelEntrySchema),
+    web: z.boolean().default(false),
+  }),
+  magpie: z.object({
+    apiKeyRef: z.string().default(DEFAULT_MAGPIE_API_KEY_REF),
+    baseURL: z.string().default(DEFAULT_MAGPIE_BASE_URL),
     web: z.boolean().default(false),
   }),
   pool: z.object({
@@ -1085,6 +1109,13 @@ export function apply(ctx: Context, config: Config): void {
     DEFAULT_OLLAMA_API_KEY_REF
   const ollamaWebEnabled = (): boolean =>
     ollamaSettings.web() ?? config.ollama?.web ?? false
+  // Magpie's DSH model adapter supplies these same defaults. Keeping the usage
+  // reader independent means a headless profile can show quotas without
+  // registering another adapter or exposing Magpie's vendor credentials.
+  const magpieBaseURL = (): string =>
+    config.magpie?.baseURL ?? DEFAULT_MAGPIE_BASE_URL
+  const magpieApiKeyRef = (): string =>
+    config.magpie?.apiKeyRef ?? DEFAULT_MAGPIE_API_KEY_REF
   const ollamaModelsOverridden = (): boolean =>
     (config.ollama?.models?.length ?? 0) > 0
   const ollamaCatalog = (): readonly OllamaModelSetting[] => {
@@ -1805,14 +1836,30 @@ export function apply(ctx: Context, config: Config): void {
     })
   }
   syncOllamaWeb()
+  // Magpie search is opt-in for the same reason as Ollama: adding another
+  // available provider must not silently change an existing profile's web
+  // selection. The provider itself reads the endpoint and key per call.
+  if (config.magpie?.web === true) {
+    ctx.inject(['web'], (webCtx) => {
+      webCtx.web.registerSearchProvider(
+        new MagpieWebSearchProvider({
+          apiKey: async () =>
+            (await resolveExternalCredential?.(magpieApiKeyRef()))?.value,
+          baseURL: magpieBaseURL,
+          fetchFn: hostFetch,
+        }),
+      )
+    })
+  }
   const externalUsage = new ExternalUsageController(
     async (name) => resolveExternalCredential?.(name),
     hostFetch,
-    // A custom ollama ref must reach usage status too, or chat and the
-    // quota card would read different credentials. Both values are live so a
-    // Settings save moves chat and usage to the same target.
-    { 'ollama-cloud': ollamaApiKeyRef },
+    // Custom refs must reach usage status too, or chat and the quota card
+    // would read different credentials. Values stay live so a Settings save
+    // moves chat and usage to the same target.
+    { 'ollama-cloud': ollamaApiKeyRef, magpie: magpieApiKeyRef },
     ollamaBaseURL,
+    magpieBaseURL,
   )
   const resetRedemption = new ResetRedemption(
     async (account, signal) => {

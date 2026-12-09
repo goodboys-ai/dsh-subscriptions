@@ -37,12 +37,13 @@ reported quota in **Settings → Subscriptions**.
 - **Quota while you work:** See reported usage windows and reset times on
   provider cards and in an optional session-footer pill. The same view reads
   OpenCode Go and Kimi Code usage through keys already configured in **Settings
-  → Models** (their model routes remain built into DSH), and Ollama Cloud usage
-  through its `OLLAMA_API_KEY` credential (its route ships in this plugin).
-  GitHub Copilot has no usage endpoint.
-- **Provider tools:** Use Codex web search, Grok X search, ChatGPT or Grok image
-  generation and editing, and Grok video generation when the matching provider
-  is enabled.
+  → Models** (their model routes remain built into DSH), Ollama Cloud usage
+  through its `OLLAMA_API_KEY` credential (its route ships in this plugin), and
+  Magpie's subscription allowances through its gateway. The direct GitHub
+  Copilot adapter has no usage endpoint.
+- **Provider tools:** Use Codex web search, Magpie-routed web search, Grok X
+  search, ChatGPT or Grok image generation and editing, and Grok video
+  generation when the matching provider is enabled.
 
 ## Screenshots
 
@@ -214,7 +215,8 @@ Restart `dsh web` after installation. Open **Settings → Subscriptions** to
 connect providers, manage accounts and model lists, and inspect available quota.
 The session footer quota pill can be shown or hidden there for the current
 browser. OpenCode Go, Kimi Code, and Ollama Cloud cards show usage when their
-API keys are configured.
+API keys are configured. Magpie-backed provider cards appear when its local
+gateway answers, or when a remote gateway key is configured.
 
 To update an installation, run the same `dsh plugin --profile web add` command
 again and restart `dsh web`.
@@ -246,6 +248,12 @@ the checks and their limits.
   parsing, web providers, host E2E fixtures). The card's rendering has no
   browser test. Live chat, listing, usage, and web calls against `ollama.com`
   remain to be verified with a real key.
+- **Magpie:** Offline tests and the host E2E use fabricated gateway responses.
+  The reader also parsed a local Magpie `0.1.4340` quota reply successfully, and
+  the built search provider returned content and a native citation through a
+  local Magpie `0.1.5860` gateway. Remote gateway keys and restricted-key
+  permissions were not exercised. The browser receives account labels and quota
+  windows, never the gateway key or Magpie's upstream vendor credentials.
 
 The plugin follows DSH network settings. Its former proxy configuration and UI
 have been retired; an old plugin proxy config file is ignored.
@@ -296,12 +304,14 @@ consumption forecast. Preferences apply to all meters, survive reloads and
 synchronize across tabs of the same origin. They change display only, never
 account routing or quota enforcement.
 
-A vertical marker shows elapsed time only for an explicit valid start/end
-interval or a provider-verified fixed duration. A session/weekly label alone
-does not establish a fixed window; rolling or unknown intervals have no marker.
-Claude's recognized five-hour/seven-day buckets and Codex's reported quota
-durations supply fixed-window metadata. Unknown timing falls back to green below
-90%, without a marker or yellow warning.
+A vertical marker shows elapsed time for an explicit valid start/end interval, a
+provider-verified fixed duration, or a display-only start inferred from an
+explicitly named period. Inferred starts draw only the marker and never enable
+pace coloring. A session/weekly label alone does not establish a fixed window;
+rolling or otherwise unknown intervals have no marker. Claude's recognized
+five-hour/seven-day buckets and Codex's reported quota durations supply
+fixed-window metadata. Unknown timing falls back to green below 90%, without a
+marker or yellow warning.
 
 The marker depends on the window's timing alone, not on the reading: it stays at
 0% used, for an invalid percentage, and when a refresh failed or the reading is
@@ -337,6 +347,65 @@ take priority; older responses follow the official CLI's remaining-count
 compatibility convention. No live-account response was used in verification, so
 a missing model may still come from the account or the plan rather than from
 this plugin.
+
+### Magpie subscription usage
+
+The plugin reads `GET /v1/magpie/quotas` and groups the reply by Magpie's actual
+provider ids. Settings renders one card per provider, such as **Codex (Magpie)**
+or **Claude Code (Magpie)**, with that provider's accounts, plans, and read
+failures below it. Per-account observation times drive meter freshness. Window
+labels retain only model or shared-pool scope; they do not repeat the provider
+and account. The same hierarchy joins the status-bar usage dialog, which reuses
+one Magpie reply for every account. A current Magpie model selects the most
+recently serving provider for the compact pill.
+
+Settings previews four rows per account and keeps the rest in an accessible
+disclosure. Refreshing any Magpie-backed provider uses `asked=1` to refresh the
+gateway's whole allowance report; polling still uses the ordinary cached path.
+The integration adds no model route and never reads Magpie's upstream vendor
+credentials. Magpie owns vendor access and quota caching. Balances, split
+credits, text statuses, and counted allowances appear as text rather than
+fabricated percentage meters. Unlimited and invalid percentage rows have no
+meter.
+
+A reported `startsAt` drives the real window cursor when available. Explicit
+numeric periods such as five hours, seven days, and 24 hours supply fixed-window
+metadata for the cursor and pace coloring. Month uses a 30-day display-only
+start for its cursor but never enables pace. `resetSecs` supplies a reset time
+when `resetsAt` is absent. Custom windows without a disclosed or named duration
+keep their reset and credit information but have no fabricated cursor.
+
+A running gateway at `http://127.0.0.1:3425` is detected through `/api/hello`
+and needs no key. The default base URL is `http://127.0.0.1:3425/v1`. For a
+remote gateway, set the plugin's `magpie.baseURL` (with or without `/v1`) and
+configure `MAGPIE_GATEWAY_KEY` in DSH credentials. `magpie.apiKeyRef` overrides
+that credential reference. A remote read requires its gateway key; if the key
+has model, account, or budget restrictions, Magpie must also allow it to see
+quotas. URLs with embedded credentials, query strings, or fragments are
+rejected, and redirects are not followed.
+
+Set `magpie.web: true` in the plugin config to register **Magpie** as a native
+DSH web-search provider, then select it in **Settings → Web search and fetch**.
+The default is off so adding the provider cannot change an existing profile's
+automatic selection. The provider calls Magpie's `/mcp/magpie/web-search`
+endpoint and leaves upstream search routing and vendor credentials to Magpie. It
+uses the same base URL and gateway credential as quota reads; a remote key must
+also have web-search MCP access, and non-loopback search gateways must use
+HTTPS. Both JSON and finite SSE MCP replies are accepted; SSE is read to EOF, so
+a long-lived stream that stays open after answering is not yet incremental.
+Provider availability checks configuration only, so an offline gateway fails at
+search time rather than disappearing from the picker.
+
+Magpie currently returns search results as text with numbered HTTP(S) citations.
+The adapter preserves that text and extracts citations it recognizes; an
+unfamiliar layout can therefore produce fewer source cards without discarding
+the answer. This integration adds search only, not another fetch provider.
+
+See the
+[gateway decision record](.agents/notes/implemented/provider/2026-11-23-magpie-usage-gateway.md)
+for the aggregation and security boundaries, and the
+[native search decision record](.agents/notes/implemented/provider/2026-12-09-magpie-native-web-search.md)
+for the MCP and citation-mapping choices.
 
 ## Development
 

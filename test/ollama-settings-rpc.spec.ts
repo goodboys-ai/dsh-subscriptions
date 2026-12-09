@@ -43,6 +43,7 @@ after(() => {
 const CREDENTIALS: Record<string, string> = {
   OLLAMA_API_KEY: 'stored-key',
   CUSTOM_OLLAMA_KEY: 'custom-key',
+  CUSTOM_MAGPIE_KEY: 'custom-magpie-key',
 }
 
 /** The store path the plugin resolves under the redirected DSH home. */
@@ -112,7 +113,10 @@ interface Candidate {
  *   must win over the store.
  */
 async function mount(
-  options: { ollamaModels?: { id: string; name?: string }[] } = {},
+  options: {
+    ollamaModels?: { id: string; name?: string }[]
+    magpie?: { web: boolean; baseURL?: string; apiKeyRef?: string }
+  } = {},
 ): Promise<{ handler: FakeConnectionHandler; fake: FakeLlm; web: FakeWeb }> {
   process.env.DSH_HOME = HOME
   rmSync(settingsPath(), { force: true })
@@ -170,6 +174,7 @@ async function mount(
     ...(options.ollamaModels === undefined
       ? {}
       : { ollama: { models: options.ollamaModels } }),
+    ...(options.magpie === undefined ? {} : { magpie: options.magpie }),
   })
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.ok(
@@ -482,6 +487,51 @@ test('saving the reference and base URL moves usage to the same target', async (
     })
   } finally {
     globalThis.fetch = offlineFetch
+  }
+})
+
+test('Magpie native web search registration is opt-in and uses its live config', async () => {
+  const disabled = await mount()
+  assert.equal(
+    disabled.web.search.some((provider) => provider.id === 'magpie'),
+    false,
+  )
+  const enabled = await mount({
+    magpie: {
+      web: true,
+      baseURL: 'https://magpie.fixture.invalid/proxy/v1',
+      apiKeyRef: 'CUSTOM_MAGPIE_KEY',
+    },
+  })
+  const magpie = enabled.web.search.find((provider) => provider.id === 'magpie')
+  assert.ok(magpie !== undefined)
+  assert.equal(magpie.available(), true)
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = (async (
+    url: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    assert.equal(
+      String(url),
+      'https://magpie.fixture.invalid/proxy/mcp/magpie/web-search',
+    )
+    assert.equal(
+      new Headers(init?.headers).get('authorization'),
+      'Bearer custom-magpie-key',
+    )
+    return Response.json({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { content: [], isError: false },
+    })
+  }) as typeof fetch
+  try {
+    assert.deepEqual(await magpie.search({ query: 'q' }), {
+      sources: [],
+      truncated: false,
+    })
+  } finally {
+    globalThis.fetch = previousFetch
   }
 })
 
