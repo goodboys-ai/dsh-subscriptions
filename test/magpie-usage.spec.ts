@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   DEFAULT_MAGPIE_BASE_URL,
   fetchMagpieUsage,
+  magpieHelloURL,
   magpieRequiresCredential,
   normalizeMagpieBaseURL,
   probeMagpie,
@@ -230,6 +231,40 @@ test('Magpie asOf supplies observation time without forcing a fresh read stale',
   assert.equal(account?.observedAt, Date.parse('2026-11-23T12:00:00Z'))
   assert.equal(account?.stale, undefined)
   assert.equal(account?.readFailed, undefined)
+})
+
+test('Magpie account keys do not collide with plan suffixes', async () => {
+  const http = (async () =>
+    Response.json([
+      {
+        provider: 'codex',
+        kind: 'subscription',
+        user: 'person@example.invalid',
+        plan: '2',
+        windows: [],
+      },
+      {
+        provider: 'codex',
+        kind: 'subscription',
+        user: 'person@example.invalid',
+        windows: [],
+      },
+      {
+        provider: 'codex',
+        kind: 'subscription',
+        user: 'person@example.invalid',
+        windows: [],
+      },
+    ])) as typeof fetch
+  const usage = await fetchMagpieUsage(undefined, DEFAULT_MAGPIE_BASE_URL, http)
+  const keys =
+    usage.providers?.[0]?.accounts.map((account) => account.key) ?? []
+  assert.deepEqual(keys, [
+    'subscription:person@example.invalid:2',
+    'subscription:person@example.invalid',
+    'subscription:person@example.invalid:3',
+  ])
+  assert.equal(new Set(keys).size, keys.length)
 })
 
 test('Magpie preserves balances, split credits, text rows, and counted allowances', async () => {
@@ -488,6 +523,24 @@ test('Magpie rejects unsafe base URLs and requires a key off loopback', async ()
       ),
     /not configured/,
   )
+  let fetched = false
+  await assert.rejects(
+    () =>
+      fetchMagpieUsage(
+        'gateway-secret',
+        'http://gateway.example.invalid/v1',
+        (async () => {
+          fetched = true
+          return Response.json({ data: [] })
+        }) as typeof fetch,
+      ),
+    /requires HTTPS/,
+  )
+  assert.equal(
+    fetched,
+    false,
+    'a remote cleartext gateway must not receive the key',
+  )
 })
 
 test('Magpie HTTP and malformed-body errors do not quote secrets', async () => {
@@ -559,6 +612,15 @@ test('Magpie probe identifies only a loopback Magpie service', async () => {
     false,
   )
   assert.equal(calls.length, 1, 'a remote probe must not send a request')
+  assert.equal(
+    magpieHelloURL('http://127.0.0.1:3425/proxy/v1'),
+    'http://127.0.0.1:3425/proxy/api/hello',
+  )
+  assert.equal(await probeMagpie('http://127.0.0.1:3425/proxy/v1', http), true)
+  assert.deepEqual(calls, [
+    'http://127.0.0.1:3425/api/hello',
+    'http://127.0.0.1:3425/proxy/api/hello',
+  ])
   const wrongService = (async () =>
     Response.json({ name: 'other' })) as typeof fetch
   assert.equal(await probeMagpie(DEFAULT_MAGPIE_BASE_URL, wrongService), false)

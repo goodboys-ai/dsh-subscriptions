@@ -379,9 +379,9 @@ A running gateway at `http://127.0.0.1:3425` is detected through `/api/hello`
 and needs no key. The default base URL is `http://127.0.0.1:3425/v1`. For a
 remote gateway, set the plugin's `magpie.baseURL` (with or without `/v1`) and
 configure `MAGPIE_GATEWAY_KEY` in DSH credentials. `magpie.apiKeyRef` overrides
-that credential reference. A remote read requires its gateway key; if the key
-has model, account, or budget restrictions, Magpie must also allow it to see
-quotas. URLs with embedded credentials, query strings, or fragments are
+that credential reference. A remote read requires HTTPS and its gateway key; if
+the key has model, account, or budget restrictions, Magpie must also allow it to
+see quotas. URLs with embedded credentials, query strings, or fragments are
 rejected, and redirects are not followed.
 
 Set `magpie.web: true` in the plugin config to register **Magpie** as a native

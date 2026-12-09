@@ -14,24 +14,26 @@ key to the browser or mistaking text and balances for percentages.
 
 The external-usage controller treats Magpie as another source and reads
 `GET /v1/magpie/quotas`. A loopback hello probe discovers the default local
-gateway without a key. Remote gateways require `MAGPIE_GATEWAY_KEY`; plugin
-config can replace the base URL and credential reference. Endpoint and
+gateway without a key. Remote gateways require HTTPS and `MAGPIE_GATEWAY_KEY`;
+plugin config can replace the base URL and credential reference. Endpoint and
 credential-reference values are snapshotted together before credential
 resolution so a configuration change cannot pair an old key with a new host.
 Requests reject redirects and URLs containing credentials, queries, or
-fragments.
+fragments. The hello endpoint preserves any reverse-proxy prefix instead of
+replacing it with an origin-root path.
 
 The RPC groups cards by Magpie's actual provider id, then by account or key
-plan. Each account owns its plan, observation, stale flag, and fixed
-read-failure state. `asOf` is a fallback observation timestamp, not an automatic
-stale marker; only a failed read forces stale, while the ordinary age policy
-uses `observedAt`. A finite window's scope names only its model or pool;
-five-hour and seven-day names map to the existing session and weekly kinds.
-Settings renders one card per provider with every account below it. The badge
-turns the same reply into dynamic provider groups and reuses the preloaded
-account usage rather than requesting the whole gateway report once per account.
-The most recently serving provider and account come first for a current Magpie
-model's compact pill.
+plan. Account keys use exact-collision suffixes so plan names and duplicate
+identities cannot produce duplicate client keys. Each account owns its plan,
+observation, stale flag, and fixed read-failure state. `asOf` is a fallback
+observation timestamp, not an automatic stale marker; only a failed read forces
+stale, while the ordinary age policy uses `observedAt`. A finite window's scope
+names only its model or pool; five-hour and seven-day names map to the existing
+session and weekly kinds. Settings renders one card per provider with every
+account below it. The badge turns the same reply into dynamic provider groups
+and reuses the preloaded account usage rather than requesting the whole gateway
+report once per account. The most recently serving provider and account come
+first for a current Magpie model's compact pill.
 
 Settings previews four rows per account and puts the rest in a disclosure.
 Balances, split credits, text statuses, and counted allowances remain as text in

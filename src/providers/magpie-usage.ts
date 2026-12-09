@@ -5,7 +5,6 @@ import { readBoundedJson } from './common.js'
 export const DEFAULT_MAGPIE_BASE_URL = 'http://127.0.0.1:3425/v1'
 export const DEFAULT_MAGPIE_API_KEY_REF = 'MAGPIE_GATEWAY_KEY'
 
-const HELLO_PATH = '/api/hello'
 const QUOTA_RESPONSE_LIMIT_BYTES = 4 * 1024 * 1024
 const QUOTA_TIMEOUT_MS = 25_000
 const PROBE_TIMEOUT_MS = 2_000
@@ -14,7 +13,7 @@ type HttpFetch = typeof fetch
 
 /** One Magpie account or key-plan card, grouped under its actual provider. */
 export interface MagpieAccountUsage extends ProviderUsage {
-  /** Stable within the provider while the account identity and card kind stay unchanged. */
+  /** Unique within the provider for the same ordered cards; plan and collision suffixes participate. */
   key: string
   /** Magpie card kind: normally subscription, plan, or balance. */
   kind: string
@@ -95,6 +94,14 @@ export function normalizeMagpieBaseURL(baseURL: string): string {
   return `${url.origin}${path}`
 }
 
+/** Map a gateway base to its hello endpoint without dropping a reverse-proxy prefix. */
+export function magpieHelloURL(baseURL: string): string {
+  const url = new URL(normalizeMagpieBaseURL(baseURL))
+  const prefix = url.pathname.replace(/\/v1$/, '')
+  url.pathname = `${prefix}/api/hello`
+  return url.href
+}
+
 /** Loopback gateways accept local callers without a key; other hosts require one. */
 export function magpieRequiresCredential(baseURL: string): boolean {
   const hostname = new URL(normalizeMagpieBaseURL(baseURL)).hostname
@@ -124,7 +131,7 @@ export async function probeMagpie(
 ): Promise<boolean> {
   try {
     if (magpieRequiresCredential(baseURL)) return false
-    const response = await http(new URL(HELLO_PATH, baseURL), {
+    const response = await http(magpieHelloURL(baseURL), {
       headers: headers(),
       redirect: 'error',
       signal: timeoutSignal(signal, PROBE_TIMEOUT_MS),
@@ -324,6 +331,9 @@ export async function fetchMagpieUsage(
   force = false,
 ): Promise<MagpieUsage> {
   const base = normalizeMagpieBaseURL(baseURL)
+  if (magpieRequiresCredential(base) && new URL(base).protocol !== 'https:') {
+    throw new Error('Magpie usage requires HTTPS for a non-loopback gateway')
+  }
   if (
     magpieRequiresCredential(base) &&
     (apiKey === undefined || apiKey === '')
@@ -376,11 +386,14 @@ export async function fetchMagpieUsage(
     const identity =
       text(card.user) ?? accountLabel ?? text(card.name) ?? 'allowance'
     const keyBase = [kind, identity, plan].filter(Boolean).join(':')
-    const duplicate = group.accounts.filter(
-      (account) =>
-        account.key === keyBase || account.key.startsWith(`${keyBase}:`),
-    ).length
-    const key = duplicate === 0 ? keyBase : `${keyBase}:${duplicate + 1}`
+    let key = keyBase
+    let suffix = 1
+    // Prefix counting can collide with a plan or identity that already contains
+    // the same suffix. Only exact keys count, and the suffix must be free too.
+    while (group.accounts.some((account) => account.key === key)) {
+      suffix += 1
+      key = `${keyBase}:${suffix}`
+    }
     const observedAt = timestamp(card.readAt) ?? timestamp(card.asOf)
     const activity = timestamp(card.lastServedAt) ?? 0
     const last = card.last === true

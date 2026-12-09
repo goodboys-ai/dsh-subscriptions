@@ -201,10 +201,12 @@ installs this plugin into the `web` profile with `dsh plugin add`, boots
   and no module-load failures.
 
 It needs no browser and no fixture profile. It also runs without a network
-guard: a logged-out profile sends no provider request, and the checks above
-include the refusal of `externalUsage` before any usage host is contacted. A
-regression that made the logged-out server call out would pass here, so the host
-E2E, which refuses every unplanned request, is the check for it.
+guard: a logged-out profile sends no external provider request, although the
+Magpie status check may probe `http://127.0.0.1:3425/api/hello`. The checks
+above include the refusal of keyed `externalUsage` sources before their usage
+host is contacted. A regression that made the logged-out server call an external
+host would pass here, so the host E2E, which refuses every unplanned request, is
+the check for it.
 
 `SMOKE_ALLOW_BUILDS=1` writes the README's `allowBuilds` entry into the temp
 profile first, for a GitHub install on a DSH version that refuses the package's
@@ -316,6 +318,10 @@ script:
    - MiniMax's percentage-only standard windows and count-backed video windows
      remain distinct in Settings and the badge dialog. Their current windows
      have time markers, including the standard model at 0% used;
+   - the fake remote Magpie gateway returns two provider groups with their
+     account hierarchy, quota percentages, and Codex credits intact. Settings
+     renders a time cursor and reset label for each Magpie-backed card and
+     captures `settings-magpie-providers.png`;
    - the host's model picker lists the plugin's `GPT-6-Astra`;
    - a message to that model streams through the plugin's Codex adapter, and the
      canned reply renders in the transcript;
@@ -517,6 +523,26 @@ as JSON reached the model as a success, so the answer treated the tool as having
 worked. Re-introduced as: `toolResultValue` returns the parsed object without
 merging `isError`; the tool-role path never passes `message.isError`. Specs that
 failed: `antigravity` (translate decoder).
+
+**Magpie observation timestamps.** A card whose `asOf` equalled `readAt` was
+permanently stale even though the observation was current. Re-introduced as:
+`stale` is true whenever `asOf` exists rather than only when the read failed.
+Spec that failed: `magpie-usage`
+(`asOf supplies observation time without forcing a fresh read stale`).
+
+**Magpie remote cleartext credentials.** A remote `http://` gateway could
+receive its Bearer key in cleartext. Re-introduced as: `fetchMagpieUsage`
+accepts a non-loopback HTTP base URL and dispatches instead of rejecting it
+before credential use. Spec that failed: `magpie-usage`
+(`rejects unsafe base URLs and requires a key off loopback`). The same spec
+restores a reverse-proxy prefix on `/api/hello` instead of replacing it with an
+origin-root request.
+
+**Magpie account key suffixes.** A plan name could collide with the numeric
+suffix generated for a later duplicate account. Re-introduced as: account keys
+count matching prefixes and append `duplicate + 1` instead of checking complete
+keys until the suffix is free. Spec that failed: `magpie-usage`
+(`account keys do not collide with plan suffixes`).
 
 **MiniMax percentage-only windows.** The usage UI showed only the video model:
 standard models report zero counts with an explicit remaining percentage, and
