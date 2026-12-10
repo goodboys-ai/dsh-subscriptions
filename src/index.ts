@@ -42,7 +42,10 @@ import {
   DEFAULT_MAGPIE_API_KEY_REF,
   DEFAULT_MAGPIE_BASE_URL,
 } from './providers/magpie-usage.js'
-import { MagpieWebSearchProvider } from './providers/magpie-search.js'
+import {
+  MagpieWebFetchProvider,
+  MagpieWebSearchProvider,
+} from './providers/magpie-search.js'
 import {
   OllamaAdapter,
   DEFAULT_OLLAMA_API_KEY_REF,
@@ -1829,11 +1832,19 @@ export function apply(ctx: Context, config: Config): void {
     })
   }
   syncOllamaWeb()
-  // Always supply Magpie as a search provider. Selecting it means attempting
-  // the configured gateway; reachability is reported by the search itself.
+  // Always supply Magpie for web search and page fetch. Selecting either means
+  // attempting the configured gateway; reachability is reported by that call.
   ctx.inject(['web'], (webCtx) => {
     webCtx.web.registerSearchProvider(
       new MagpieWebSearchProvider({
+        apiKey: async () =>
+          (await resolveExternalCredential?.(magpieApiKeyRef()))?.value,
+        baseURL: magpieBaseURL,
+        fetchFn: hostFetch,
+      }),
+    )
+    webCtx.web.registerFetchProvider(
+      new MagpieWebFetchProvider({
         apiKey: async () =>
           (await resolveExternalCredential?.(magpieApiKeyRef()))?.value,
         baseURL: magpieBaseURL,

@@ -34,7 +34,9 @@ Magpie's current MCP reply carries numbered search results as text rather than a
 structured source array. The provider preserves the full text and extracts
 HTTP(S) citations from numbered plain and Markdown links. Unrecognized layouts
 retain the answer with fewer source cards. DSH's seam still enforces its result
-cap. This change registers search only; fetch selection remains unchanged.
+cap. The same MCP transport also registers `web_fetch`: the fetch adapter
+preserves the reported final URL, Markdown body, and long-page truncation marker
+without adding another backend.
 
 ## Alternatives considered
 
@@ -79,8 +81,8 @@ request timeout instead of completing incrementally.
 
 Unit tests cover MCP request construction, JSON and SSE replies, credential and
 proxy-prefix handling, cancellation and timeouts through response-body reads,
-response normalization, native seam selection and caps, transport failures, and
-automatic registration with its configured endpoint and credential reference. A
-live local Magpie `0.1.5860` search through the built provider returned content
-and a native citation. Live registration in a restarted DSH profile remains a
-separate verification step.
+response normalization, native seam selection and caps, page-fetch Markdown and
+pagination, transport failures, and automatic registration with its configured
+endpoint and credential reference. A live local Magpie `0.1.5860` search through
+the built provider returned content and a native citation. Live registration in
+a restarted DSH profile remains a separate verification step.

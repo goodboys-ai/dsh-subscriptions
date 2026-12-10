@@ -3,6 +3,9 @@
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { WebError } from '@deepseek-ai/dsh-web'
 import type {
+  WebFetchProvider,
+  WebFetchRequest,
+  WebFetchResult,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -21,6 +24,13 @@ export const MAGPIE_SEARCH_MAX_RESULTS = 20
 
 const MCP_METHOD = 'tools/call'
 const MCP_TOOL = 'web_search'
+const MCP_FETCH_TOOL = 'web_fetch'
+
+type MagpieOperation = 'search' | 'fetch'
+
+function operationCode(operation: MagpieOperation, suffix: string): string {
+  return `MAGPIE_${operation.toUpperCase()}_${suffix}`
+}
 
 export interface MagpieWebSearchOptions {
   /** Resolve the gateway key per call. Loopback gateways may return undefined. */
@@ -169,25 +179,33 @@ async function discard(response: Response): Promise<void> {
 }
 
 function searchInterrupted(
+  operation: MagpieOperation,
   caller: AbortSignal | undefined,
   combined: AbortSignal,
 ): WebError {
   return caller?.aborted === true
-    ? new WebError('Magpie web search was cancelled', 'MAGPIE_SEARCH_CANCELLED')
+    ? new WebError(
+        `Magpie web ${operation} was cancelled`,
+        operationCode(operation, 'CANCELLED'),
+      )
     : combined.aborted
-      ? new WebError('Magpie web search timed out', 'MAGPIE_SEARCH_TIMEOUT')
+      ? new WebError(
+          `Magpie web ${operation} timed out`,
+          operationCode(operation, 'TIMEOUT'),
+        )
       : new WebError(
-          'Magpie web search was interrupted',
-          'MAGPIE_SEARCH_TRANSPORT',
+          `Magpie web ${operation} was interrupted`,
+          operationCode(operation, 'TRANSPORT'),
         )
 }
 
 async function resolveApiKey(
   options: MagpieWebSearchOptions,
+  operation: MagpieOperation,
   combined: AbortSignal,
   caller: AbortSignal | undefined,
 ): Promise<string | undefined> {
-  if (combined.aborted) throw searchInterrupted(caller, combined)
+  if (combined.aborted) throw searchInterrupted(operation, caller, combined)
   let onAbort: (() => void) | undefined
   const interrupted = new Promise<never>((_resolve, reject) => {
     onAbort = () => reject(combined.reason)
@@ -204,7 +222,7 @@ async function resolveApiKey(
     }
     return key
   } catch (cause) {
-    if (combined.aborted) throw searchInterrupted(caller, combined)
+    if (combined.aborted) throw searchInterrupted(operation, caller, combined)
     if (cause instanceof WebError) throw cause
     // Credential-store and header errors can quote the secret; do not chain them.
     throw new WebError(
@@ -248,21 +266,26 @@ async function readBoundedText(response: Response): Promise<string> {
   }
 }
 
-function parseJson(text: string): unknown {
+function parseJson(operation: MagpieOperation, text: string): unknown {
   try {
     return JSON.parse(text) as unknown
   } catch {
     // JSON parse errors quote the response; never attach that error as a cause.
     throw new WebError(
-      'Magpie web search returned invalid JSON',
-      'MAGPIE_SEARCH_RESPONSE',
+      `Magpie web ${operation} returned invalid JSON`,
+      operationCode(operation, 'RESPONSE'),
     )
   }
 }
 
-function parseMcpPayload(response: Response, text: string): unknown {
+function parseMcpPayload(
+  operation: MagpieOperation,
+  response: Response,
+  text: string,
+): unknown {
   const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-  if (!contentType.includes('text/event-stream')) return parseJson(text)
+  if (!contentType.includes('text/event-stream'))
+    return parseJson(operation, text)
   for (const event of text.split(/\r?\n\r?\n/)) {
     const data = event
       .split(/\r?\n/)
@@ -270,12 +293,12 @@ function parseMcpPayload(response: Response, text: string): unknown {
       .map((line) => line.slice(5).replace(/^ /, ''))
       .join('\n')
     if (data === '' || data === '[DONE]') continue
-    const payload = parseJson(data)
+    const payload = parseJson(operation, data)
     if (record(payload)?.id === 1) return payload
   }
   throw new WebError(
-    'Magpie web search returned no matching MCP response',
-    'MAGPIE_SEARCH_RESPONSE',
+    `Magpie web ${operation} returned no matching MCP response`,
+    operationCode(operation, 'RESPONSE'),
   )
 }
 
@@ -313,22 +336,6 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
     request: WebSearchRequest,
     signal?: AbortSignal,
   ): Promise<WebSearchResult> {
-    const timeout = AbortSignal.timeout(
-      this.options.requestTimeoutMs ?? MAGPIE_SEARCH_TIMEOUT_MS,
-    )
-    const combined =
-      signal === undefined ? timeout : AbortSignal.any([timeout, signal])
-    const base = normalizedSearchBase(this.options)
-    const apiKey = await resolveApiKey(this.options, combined, signal)
-    if (
-      magpieRequiresCredential(base) &&
-      (apiKey === undefined || apiKey === '')
-    ) {
-      throw new WebError(
-        'Magpie web search requires MAGPIE_GATEWAY_KEY or the configured credential reference',
-        'MAGPIE_AUTH_REQUIRED',
-      )
-    }
     const count =
       request.maxResults === undefined || !Number.isFinite(request.maxResults)
         ? undefined
@@ -336,81 +343,206 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
             1,
             Math.min(MAGPIE_SEARCH_MAX_RESULTS, Math.floor(request.maxResults)),
           )
-    let response: Response
-    try {
-      response = await (this.options.fetchFn ?? hostFetch)(
-        magpieWebSearchURL(base),
-        {
-          method: 'POST',
-          headers: {
-            accept: 'application/json, text/event-stream',
-            'content-type': 'application/json',
-            ...attributionHeaders(),
-            ...(apiKey === undefined || apiKey === ''
-              ? {}
-              : { authorization: `Bearer ${apiKey}` }),
-          },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: MCP_METHOD,
-            params: {
-              name: MCP_TOOL,
-              arguments: {
-                query: request.query,
-                ...(count === undefined ? {} : { count }),
-              },
-            },
-          }),
-          redirect: 'error',
-          signal: combined,
-        },
-      )
-    } catch {
-      if (combined.aborted) throw searchInterrupted(signal, combined)
-      // Fetch header errors can echo credentials; never chain the original error.
-      throw new WebError(
-        'Magpie web search could not reach the gateway',
-        'MAGPIE_SEARCH_TRANSPORT',
-      )
-    }
-    if (!response.ok) {
-      await discard(response)
-      if (response.status === 401 || response.status === 403) {
-        throw new WebError(
-          'Magpie rejected the gateway key or its web-search MCP permission',
-          'MAGPIE_AUTH_REQUIRED',
-        )
-      }
-      if (response.status === 404) {
-        throw new WebError(
-          'This Magpie gateway does not expose the web-search MCP endpoint',
-          'MAGPIE_SEARCH_UNSUPPORTED',
-        )
-      }
-      if (response.status === 429) {
-        throw new WebError(
-          'Magpie web search was rate-limited; retry later',
-          'MAGPIE_SEARCH_RATE_LIMIT',
-        )
-      }
-      throw new WebError(
-        `Magpie web search returned HTTP ${response.status}`,
-        'MAGPIE_SEARCH_UPSTREAM',
-      )
-    }
-    let payload: unknown
-    try {
-      payload = parseMcpPayload(response, await readBoundedText(response))
-    } catch (cause) {
-      if (combined.aborted) throw searchInterrupted(signal, combined)
-      if (cause instanceof WebError) throw cause
-      // Stream and bounded-read failures can carry provider-controlled excerpts.
-      throw new WebError(
-        'Magpie web search returned an unreadable response',
-        'MAGPIE_SEARCH_RESPONSE',
-      )
-    }
+    const payload = await callMagpieTool(
+      this.options,
+      'search',
+      MCP_TOOL,
+      { query: request.query, ...(count === undefined ? {} : { count }) },
+      signal,
+    )
     return normalizeMagpieSearchResponse(payload)
+  }
+}
+
+async function callMagpieTool(
+  options: MagpieWebSearchOptions,
+  operation: MagpieOperation,
+  tool: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const timeout = AbortSignal.timeout(
+    options.requestTimeoutMs ?? MAGPIE_SEARCH_TIMEOUT_MS,
+  )
+  const combined =
+    signal === undefined ? timeout : AbortSignal.any([timeout, signal])
+  const base = normalizedSearchBase(options)
+  const apiKey = await resolveApiKey(options, operation, combined, signal)
+  if (
+    magpieRequiresCredential(base) &&
+    (apiKey === undefined || apiKey === '')
+  ) {
+    throw new WebError(
+      'Magpie web search requires MAGPIE_GATEWAY_KEY or the configured credential reference',
+      'MAGPIE_AUTH_REQUIRED',
+    )
+  }
+  let response: Response
+  try {
+    response = await (options.fetchFn ?? hostFetch)(magpieWebSearchURL(base), {
+      method: 'POST',
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        ...attributionHeaders(),
+        ...(apiKey === undefined || apiKey === ''
+          ? {}
+          : { authorization: `Bearer ${apiKey}` }),
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: MCP_METHOD,
+        params: { name: tool, arguments: args },
+      }),
+      redirect: 'error',
+      signal: combined,
+    })
+  } catch {
+    if (combined.aborted) throw searchInterrupted(operation, signal, combined)
+    // Fetch header errors can echo credentials; never chain the original error.
+    throw new WebError(
+      `Magpie web ${operation} could not reach the gateway`,
+      operationCode(operation, 'TRANSPORT'),
+    )
+  }
+  if (!response.ok) {
+    await discard(response)
+    if (response.status === 401 || response.status === 403) {
+      throw new WebError(
+        'Magpie rejected the gateway key or its web-search MCP permission',
+        'MAGPIE_AUTH_REQUIRED',
+      )
+    }
+    if (response.status === 404) {
+      throw new WebError(
+        'This Magpie gateway does not expose the web-search MCP endpoint',
+        operationCode(operation, 'UNSUPPORTED'),
+      )
+    }
+    if (response.status === 429) {
+      throw new WebError(
+        `Magpie web ${operation} was rate-limited; retry later`,
+        operationCode(operation, 'RATE_LIMIT'),
+      )
+    }
+    throw new WebError(
+      `Magpie web ${operation} returned HTTP ${response.status}`,
+      operationCode(operation, 'UPSTREAM'),
+    )
+  }
+  try {
+    return parseMcpPayload(operation, response, await readBoundedText(response))
+  } catch (cause) {
+    if (combined.aborted) throw searchInterrupted(operation, signal, combined)
+    if (cause instanceof WebError) throw cause
+    // Stream and bounded-read failures can carry provider-controlled excerpts.
+    throw new WebError(
+      `Magpie web ${operation} returned an unreadable response`,
+      operationCode(operation, 'RESPONSE'),
+    )
+  }
+}
+
+/** Normalize Magpie's URL, title, Markdown body, and pagination marker for DSH fetch. */
+export function normalizeMagpieFetchResponse(
+  value: unknown,
+  requestURL: string,
+): WebFetchResult {
+  const envelope = record(value)
+  if (
+    envelope?.jsonrpc !== '2.0' ||
+    envelope.id !== 1 ||
+    envelope.error !== undefined
+  ) {
+    throw new WebError(
+      'Magpie web fetch returned a JSON-RPC error or invalid envelope',
+      'MAGPIE_FETCH_RESPONSE',
+    )
+  }
+  const result = record(envelope.result)
+  if (result?.isError === true) {
+    throw new WebError(
+      'Magpie could not complete the web fetch',
+      'MAGPIE_FETCH_UPSTREAM',
+    )
+  }
+  if (!Array.isArray(result?.content)) {
+    throw new WebError(
+      'Magpie web fetch returned no MCP content array',
+      'MAGPIE_FETCH_RESPONSE',
+    )
+  }
+  const texts = result.content.flatMap((item) => {
+    const entry = record(item)
+    return entry?.type === 'text' && typeof entry.text === 'string'
+      ? [entry.text]
+      : []
+  })
+  if (texts.length === 0) {
+    throw new WebError(
+      'Magpie web fetch returned no readable text content',
+      'MAGPIE_FETCH_RESPONSE',
+    )
+  }
+  const content = texts.join('\n\n')
+  const reportedURL = /^URL: (\S+)$/m.exec(content)?.[1]
+  const url =
+    reportedURL === undefined
+      ? requestURL
+      : (httpURL(reportedURL) ?? requestURL)
+  return {
+    url,
+    statusCode: 200,
+    body: { kind: 'text', content },
+    truncated:
+      /\[\d+ more characters: call web_fetch with offset=\d+ to read on\]/.test(
+        content,
+      ),
+  }
+}
+
+/** Fetch provider that delegates page retrieval and conversion to Magpie. */
+export class MagpieWebFetchProvider implements WebFetchProvider {
+  readonly id = MAGPIE_SEARCH_PROVIDER_ID
+  readonly title = 'Magpie'
+  readonly description = {
+    en: 'Uses Magpie’s page retrieval and Markdown conversion. Requires a running Magpie gateway; remote gateways also require a key with web-search MCP access.',
+  }
+
+  constructor(private readonly options: MagpieWebSearchOptions) {}
+
+  available(): boolean {
+    try {
+      normalizedSearchBase(this.options)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async ready(): Promise<boolean> {
+    try {
+      const base = normalizedSearchBase(this.options)
+      if (!magpieRequiresCredential(base)) return this.available()
+      const key = await this.options.apiKey()
+      return key !== undefined && key !== ''
+    } catch {
+      return false
+    }
+  }
+
+  async fetch(
+    request: WebFetchRequest,
+    signal?: AbortSignal,
+  ): Promise<WebFetchResult> {
+    const payload = await callMagpieTool(
+      this.options,
+      'fetch',
+      MCP_FETCH_TOOL,
+      { url: request.url },
+      signal,
+    )
+    return normalizeMagpieFetchResponse(payload, request.url)
   }
 }

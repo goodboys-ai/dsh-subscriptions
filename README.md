@@ -402,7 +402,8 @@ long-lived stream that stays open after answering is not yet incremental.
 Magpie currently returns search results as text with numbered HTTP(S) citations.
 The adapter preserves that text and extracts citations it recognizes; an
 unfamiliar layout can therefore produce fewer source cards without discarding
-the answer. This integration adds search only, not another fetch provider.
+the answer. The same provider is also registered for `web_fetch`, preserving the
+final page URL, Markdown body, and Magpie's long-page truncation marker.
 
 See the
 [gateway decision record](.agents/notes/implemented/provider/2026-11-23-magpie-usage-gateway.md)
