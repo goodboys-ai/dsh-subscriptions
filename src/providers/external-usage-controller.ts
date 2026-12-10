@@ -65,10 +65,14 @@ const DEFAULT_REFS: Record<ExternalUsageSource, string> = {
   magpie: DEFAULT_MAGPIE_API_KEY_REF,
 }
 
+const MAGPIE_PROBE_TTL_MS = 30_000
+
 export class ExternalUsageController {
   private readonly refs: Record<ExternalUsageSource, LiveValue>
   private readonly ollamaBaseURL: LiveValue
   private readonly magpieBaseURL: LiveValue
+  private magpieProbe?: { base: string; at: number; result: boolean }
+  private magpieProbePromise: Promise<boolean> | undefined
 
   constructor(
     private readonly resolveCredential: ResolveCredential,
@@ -82,6 +86,26 @@ export class ExternalUsageController {
     this.magpieBaseURL = magpieBaseURL
   }
 
+  /** Cache and coalesce loopback probes so frequent status reads do not repeat them. */
+  private probeMagpieConfigured(base: string): Promise<boolean> {
+    if (
+      this.magpieProbe?.base === base &&
+      Date.now() - this.magpieProbe.at < MAGPIE_PROBE_TTL_MS
+    ) {
+      return Promise.resolve(this.magpieProbe.result)
+    }
+    if (this.magpieProbePromise !== undefined) return this.magpieProbePromise
+    this.magpieProbePromise = probeMagpie(base, this.http)
+      .then((result) => {
+        this.magpieProbe = { base, at: Date.now(), result }
+        return result
+      })
+      .finally(() => {
+        this.magpieProbePromise = undefined
+      })
+    return this.magpieProbePromise
+  }
+
   async status(): Promise<Record<ExternalUsageSource, ExternalUsageStatus>> {
     const values = await Promise.all(
       EXTERNAL_USAGE_SOURCES.map(async (source) => {
@@ -89,7 +113,7 @@ export class ExternalUsageController {
         const configured =
           typeof value?.value === 'string' && value.value.length > 0
         if (source === 'magpie' && !configured) {
-          return probeMagpie(valueOf(this.magpieBaseURL), this.http)
+          return this.probeMagpieConfigured(valueOf(this.magpieBaseURL))
         }
         return configured
       }),

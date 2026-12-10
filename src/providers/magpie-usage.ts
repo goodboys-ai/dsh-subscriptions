@@ -43,9 +43,20 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 function text(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (
+    trimmed === '' ||
+    trimmed.length > 1000 ||
+    // eslint-disable-next-line no-control-regex -- reject C0 controls in display text
+    /[\u0000-\u001f]/.test(trimmed)
+  )
+    return undefined
+  return trimmed
+}
+
+function hasText(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== ''
-    ? value.trim()
-    : undefined
 }
 
 function timestamp(value: unknown): number | undefined {
@@ -397,8 +408,7 @@ export async function fetchMagpieUsage(
     const observedAt = timestamp(card.readAt) ?? timestamp(card.asOf)
     const activity = timestamp(card.lastServedAt) ?? 0
     const last = card.last === true
-    const readFailed =
-      text(card.error) !== undefined || text(card.readError) !== undefined
+    const readFailed = hasText(card.error) || hasText(card.readError)
     // `asOf` supplies an observation time, not proof of age. The client applies
     // its normal age policy to `observedAt`; only a failed read forces stale.
     const stale = readFailed

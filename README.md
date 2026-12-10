@@ -366,7 +366,9 @@ The integration adds no model route and never reads Magpie's upstream vendor
 credentials. Magpie owns vendor access and quota caching. Balances, split
 credits, text statuses, and counted allowances appear as text rather than
 fabricated percentage meters. Unlimited and invalid percentage rows have no
-meter.
+meter. Gateway-provided labels, balances, and credit text reject C0 control
+characters and values longer than 1000 characters; a long provider error still
+marks the read failed without being copied into the UI.
 
 A reported `startsAt` drives the real window cursor when available. Explicit
 numeric periods such as five hours, seven days, and 24 hours supply fixed-window

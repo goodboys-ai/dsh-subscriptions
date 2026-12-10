@@ -273,6 +273,11 @@ test('Magpie discovers a keyless loopback gateway before reading quotas', async 
     return Response.json({ data: [] })
   }) as typeof fetch)
   assert.equal((await controller.status()).magpie.configured, true)
+  assert.equal(
+    (await controller.status()).magpie.configured,
+    true,
+    'a fresh probe is reused instead of repeating the request',
+  )
   assert.deepEqual(await controller.usage('magpie', signal), {
     supported: true,
     providers: [],

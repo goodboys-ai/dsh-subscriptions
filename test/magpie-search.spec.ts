@@ -4,6 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { WebRuntime } from '@deepseek-ai/dsh-web'
 import {
   MAGPIE_SEARCH_PROVIDER_ID,
+  MagpieWebFetchProvider,
   MagpieWebSearchProvider,
   magpieWebSearchURL,
   normalizeMagpieSearchResponse,
@@ -94,6 +95,48 @@ test('DSH WebRuntime can pin Magpie and cap its native search citations', async 
     },
   ])
   assert.equal(result.truncated, true)
+  await ctx.fiber.dispose()
+})
+
+test('unconfigured multi-provider selection is intentionally ambiguous', async () => {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, {})
+  ctx.web.registerSearchProvider(provider(async () => mcpResponse()))
+  ctx.web.registerSearchProvider({
+    id: 'another-search',
+    available: () => true,
+    search: async () => ({ sources: [], truncated: false }),
+  })
+  ctx.web.registerFetchProvider(
+    new MagpieWebFetchProvider({
+      apiKey: async () => undefined,
+      baseURL: DEFAULT_MAGPIE_BASE_URL,
+      fetchFn: async () => mcpResponse(),
+    }),
+  )
+  ctx.web.registerFetchProvider({
+    id: 'another-fetch',
+    available: () => true,
+    fetch: async () => ({
+      url: 'https://example.com',
+      statusCode: 200,
+      body: { kind: 'text', content: '' },
+      truncated: false,
+    }),
+  })
+  // Always-on registration is deliberate: an unset provider plus multiple
+  // available backends requires an explicit choice, not a hidden Magpie fallback.
+  await assert.rejects(ctx.web.search({ query: 'q' }), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, 'WEB_PROVIDER_AMBIGUOUS')
+    return true
+  })
+  await assert.rejects(
+    ctx.web.fetch({ url: 'https://example.com' }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, 'WEB_PROVIDER_AMBIGUOUS')
+      return true
+    },
+  )
   await ctx.fiber.dispose()
 })
 

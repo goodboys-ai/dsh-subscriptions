@@ -267,6 +267,48 @@ test('Magpie account keys do not collide with plan suffixes', async () => {
   assert.equal(new Set(keys).size, keys.length)
 })
 
+test('Magpie rejects control characters and oversized gateway display text', async () => {
+  const oversized = 'x'.repeat(1001)
+  const http = (async () =>
+    Response.json({
+      data: [
+        {
+          provider: 'codex',
+          name: oversized,
+          kind: 'subscription',
+          user: 'person@example.invalid',
+          alias: 'bad\nalias',
+          plan: oversized,
+          balance: oversized,
+          error: oversized,
+          windows: [
+            {
+              name: 'Credits',
+              display: oversized,
+              label: 'bad\nlabel',
+              unit: 'bad\nunit',
+              text: true,
+            },
+          ],
+        },
+      ],
+    })) as typeof fetch
+  const usage = await fetchMagpieUsage(undefined, DEFAULT_MAGPIE_BASE_URL, http)
+  const provider = usage.providers?.[0]
+  const account = provider?.accounts[0]
+  assert.equal(provider?.name, 'codex')
+  assert.equal(account?.account, 'person@example.invalid')
+  assert.equal(account?.plan, undefined)
+  assert.equal(account?.credits, undefined)
+  assert.equal(
+    account?.readFailed,
+    true,
+    'long errors still mark the read failed',
+  )
+  assert.ok(!JSON.stringify(usage).includes(oversized))
+  assert.ok(!JSON.stringify(usage).includes('bad\n'))
+})
+
 test('Magpie preserves balances, split credits, text rows, and counted allowances', async () => {
   const http = (async () =>
     Response.json({

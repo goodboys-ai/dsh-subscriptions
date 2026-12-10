@@ -308,6 +308,7 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
   readonly title = 'Magpie'
   readonly description = {
     en: 'Uses Magpie’s configured search route and upstream accounts. Requires a running Magpie gateway; remote gateways also require a key with web-search MCP access.',
+    zh: '使用 Magpie 配置的搜索路由和上游账号。需要运行中的 Magpie 网关；远程网关还需要具有网页搜索 MCP 权限的密钥。',
   }
 
   constructor(private readonly options: MagpieWebSearchOptions) {}
@@ -508,6 +509,7 @@ export class MagpieWebFetchProvider implements WebFetchProvider {
   readonly title = 'Magpie'
   readonly description = {
     en: 'Uses Magpie’s page retrieval and Markdown conversion. Requires a running Magpie gateway; remote gateways also require a key with web-search MCP access.',
+    zh: '使用 Magpie 的网页抓取和 Markdown 转换。需要运行中的 Magpie 网关；远程网关还需要具有网页搜索 MCP 权限的密钥。',
   }
 
   constructor(private readonly options: MagpieWebSearchOptions) {}
