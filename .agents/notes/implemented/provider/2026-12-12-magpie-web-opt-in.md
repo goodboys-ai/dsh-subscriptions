@@ -8,12 +8,12 @@ DSH's web seam selects a search and fetch provider at execution time. When a
 profile pins no `searchProvider`, the host uses a route-preferred provider when
 one is usable, then exactly one usable provider, and otherwise fails with
 `WEB_PROVIDER_AMBIGUOUS`. `dsh-base` pins `searchProvider` on `0.1.7-rc.2`,
-`0.2.0-rc.2`, and `0.2.1-rc.5`, but `0.2.2-rc.5` pins only `fetchProvider`, so
-on the newest supported host nothing short-circuits selection. This plugin
-already registers a `codex` search provider that is available by default for a
-logged-in account, so a second always-available provider turns a working
-single-provider profile into a permanent ambiguity error while `web_search`
-stays declared to the model. The superseded
+`0.2.0-rc.2`, and `0.2.1-rc.5`. On `0.2.2-rc.5` and `0.3.0-rc.1` it pins only
+`fetchProvider: http`, leaving search selection to the host. This plugin already
+registers a `codex` search provider that is available by default for a logged-in
+account, so a second always-available provider turns a working single-provider
+profile into a permanent ambiguity error while `web_search` stays declared to
+the model. The superseded
 [Magpie native web search](../../archived/provider/2026-12-09-magpie-native-web-search.md)
 note chose always-on registration without that host fact.
 

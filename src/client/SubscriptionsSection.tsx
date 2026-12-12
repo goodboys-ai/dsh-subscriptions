@@ -464,7 +464,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   /** Accounts with a `usage` call in flight; guards the auto-fetch effect against re-entry. */
   /** In-flight usage reads per key, holding the promise so a forced read can wait one out. */
   const usageInflightRef = useRef(new Map<string, Promise<void>>())
-  const usageRosterSignatureRef = useRef<string>()
+  const usageRosterSignatureRef = useRef<string | undefined>(undefined)
   const [managedProvider, setManagedProvider] = useState<{
     id: SubscriptionProvider
     name: string

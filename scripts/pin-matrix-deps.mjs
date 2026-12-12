@@ -1,56 +1,69 @@
 #!/usr/bin/env node
 /**
- * Pin the build inputs of one CI matrix leg to its DSH version.
- *
- * The `@deepseek-ai/*` devDependencies move to the leg's version, and so do
- * `cordis` and `schemastery`: a newer DSH line requires a newer major of both,
- * and a leg that kept the floor's copies would compile against a dependency
- * graph the host never ships. peerDependencies are untouched — they are the
- * shipped bounded range, and one packed tarball serves the whole window.
- *
+ * Set one build-and-test job's devDependencies before pnpm install. The pack
+ * job keeps the window floor and every job keeps the published peers.
  * Usage: node scripts/pin-matrix-deps.mjs <dsh-version>
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 
 const version = process.argv[2]
-if (version === undefined || version === '') {
+if (!/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(version ?? '')) {
   console.error('usage: node scripts/pin-matrix-deps.mjs <dsh-version>')
   process.exit(2)
 }
 
+function view(name, field) {
+  return JSON.parse(
+    execFileSync(
+      'npm',
+      [
+        'view',
+        `@deepseek-ai/${name}@${version}`,
+        field,
+        '--json',
+        '--fetch-retries=2',
+        '--fetch-timeout=15000',
+      ],
+      { encoding: 'utf8', timeout: 90000 },
+    ),
+  )
+}
+
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-const isDshPrerelease = (value) =>
-  /^\d+\.\d+\.\d+-(alpha|beta|rc)(\.|$)/.test(
-    String(value).replace(/^[~^]/, ''),
-  )
-
-for (const [name, current] of Object.entries(pkg.devDependencies ?? {})) {
-  if (name.startsWith('@deepseek-ai/') && isDshPrerelease(current)) {
-    pkg.devDependencies[name] = version
-  }
+const dev = pkg.devDependencies
+for (const name of Object.keys(dev)) {
+  if (name.startsWith('@deepseek-ai/dsh-')) dev[name] = version
 }
 
-const peers = JSON.parse(
-  execSync(`npm view @deepseek-ai/dsh-llm@${version} peerDependencies --json`, {
-    encoding: 'utf8',
-  }),
-)
+// Use the minimum patch the CLI supports. Each host's complete tilde range
+// must be present in the plugin peers, including the middle minor line.
+const host = view('dsh', 'dependencies')
 for (const name of ['@deepseek-ai/cordis', '@deepseek-ai/schemastery']) {
-  const range = peers[name]
-  if (range === undefined) continue
-  const resolved = JSON.parse(
-    execSync(`npm view "${name}@${range}" version --json`, {
-      encoding: 'utf8',
-    }),
-  )
-  const picked = Array.isArray(resolved)
-    ? resolved[resolved.length - 1]
-    : resolved
-  if (typeof picked === 'string' && picked !== pkg.devDependencies[name]) {
-    console.log(`pinning ${name} to ${picked} (host requires ${range})`)
-    pkg.devDependencies[name] = picked
-  }
+  const range = host[name]
+  if (!/^~\d+\.\d+\.\d+$/.test(range ?? ''))
+    throw new Error(
+      `DSH ${version}: expected a tilde dependency for ${name}, got ${range}`,
+    )
+  if (!pkg.peerDependencies[name]?.split(/\s*\|\|\s*/).includes(range))
+    throw new Error(`DSH ${version}: ${name} peer must include ${range}`)
+  dev[name] = range.slice(1)
 }
 
+// The shell supplies React at runtime. Match the primitives package in the
+// component tests and use the corresponding declarations for both tsc runs.
+const ui = view('dsh-client-ui-primitives', 'devDependencies')
+if (!['^18.2.0', '^19.3.1'].includes(ui.react) || ui.react !== ui['react-dom'])
+  throw new Error(
+    `DSH ${version}: check React and DOM types for ${ui.react} / ${ui['react-dom']}`,
+  )
+dev.react = ui.react
+dev['react-dom'] = ui['react-dom']
+if (ui.react === '^19.3.1') {
+  dev['@types/react'] = '~19.3.0'
+  dev['@types/react-dom'] = '~19.3.0'
+}
+console.log(
+  `DSH ${version}: cordis ${dev['@deepseek-ai/cordis']}, schemastery ${dev['@deepseek-ai/schemastery']}, React ${dev.react}, types ${dev['@types/react']}`,
+)
 writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`)

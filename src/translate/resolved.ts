@@ -179,40 +179,45 @@ export interface ImageRequestProjection {
   maxPixels: number
   /** DSH 0.1.7–0.2.2 byte target. */
   maxBytes: number
-  /** DSH 0.2.3+ hard encoded-byte cap: the route's own limit. */
+  /** Hard encoded-byte cap: the route's own limit. */
   maxImageBytes: number
-  /** DSH 0.2.3+ preferred encoded-byte target, never above `maxImageBytes`. */
+  /** Preferred encoded-byte target, never above `maxImageBytes`. */
   imageTargetBytes: number
 }
 
 /**
  * The request projection for one oversized image, or undefined when it fits.
- * An image is oversized when its long edge exceeds `maxEdge`, or when its
- * stored bytes exceed `softBytes`; the latter keeps its dimensions and is only
- * re-encoded. Hosts before DSH 0.1.7 read a pixel budget (`maxPixels`), later
- * ones the target edges (`width`/`height`). DSH 0.2.3 split the byte budget
- * into a hard cap (`maxImageBytes`) and a preferred target
- * (`imageTargetBytes`) and rejects a projection that lacks them; hosts before
- * it read the single `maxBytes`. Each host validates only its own fields, so
- * one projection carries all of them.
+ * The route supplies positive integer limits. Oversized images are resized
+ * by their long edge. Excess bytes alone request re-encoding at the original
+ * dimensions, though the encoder may shrink further to meet the hard cap.
+ * DSH 0.3.0-rc.1 (starting with 0.2.3-alpha.1) requires maxImageBytes and
+ * imageTargetBytes. Older hosts read maxBytes and ignore the new fields.
+ * @throws RangeError if a route supplies an invalid size or byte limit.
  */
 export function imageRequestTarget(
   ref: { width: number; height: number; bytes?: number },
   limit: ImageRequestLimit,
 ): ImageRequestProjection | undefined {
+  for (const value of [
+    limit.maxEdge,
+    limit.maxBytes,
+    limit.softBytes ?? limit.maxBytes,
+  ]) {
+    if (!Number.isSafeInteger(value) || value <= 0)
+      throw new RangeError(
+        'Image request limits must be positive safe integers',
+      )
+  }
   const longEdge = Math.max(ref.width, ref.height)
-  if (
-    !(longEdge > limit.maxEdge) &&
-    !(limit.softBytes !== undefined && (ref.bytes ?? 0) > limit.softBytes)
-  )
+  const maxBytes = Math.min(limit.maxBytes, limit.softBytes ?? limit.maxBytes)
+  if (longEdge <= limit.maxEdge && (ref.bytes ?? 0) <= maxBytes)
     return undefined
   // Soft-byte re-encoding may keep the same size, but must never upscale it.
   const targetEdge = Math.min(limit.maxEdge, longEdge)
   const short = (edge: number): number =>
     Math.max(1, Math.floor((edge * targetEdge) / longEdge))
   const width = ref.width >= ref.height ? targetEdge : short(ref.width)
-  const height = ref.height >= ref.height ? short(ref.height) : targetEdge
-  const maxBytes = Math.min(limit.maxBytes, limit.softBytes ?? limit.maxBytes)
+  const height = ref.width >= ref.height ? short(ref.height) : targetEdge
   return {
     width,
     height,
@@ -269,8 +274,14 @@ export async function resolveImages(
           ref: version.attachment,
         }
       } catch (error) {
-        // A host that cannot derive request images keeps sending the stored bytes, as before.
-        if (signal?.aborted) throw error
+        // Unsupported projection can fall back to storage. An explicit hard
+        // limit failure must never resend the oversized original.
+        if (
+          signal?.aborted ||
+          (error as { code?: unknown } | null)?.code ===
+            'IMAGE_REQUEST_TOO_LARGE'
+        )
+          throw error
       }
     }
     const stored = await attachments.readImage(ref, signal)

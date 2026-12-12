@@ -24,12 +24,12 @@ export const HOST_CONTRACT_MISS = 'dsh-subscriptions: host contract miss'
 
 export const HOST_CONTRACT = {
   /**
-   * Host modules the client bundle loads by specifier. The web shell serves
-   * only the modules in its static module table (`staticModules` in
-   * dsh-web-frontend), so each specifier the built lib/client.js loads must
-   * be a key of that table.
+   * Every external must be a static shell module or registered before our
+   * factory runs by an immediately loaded row of the default Web composition.
    */
   moduleTable: '@deepseek-ai/dsh-web-frontend',
+  webApp: '@deepseek-ai/dsh-web-app',
+  reactProvider: '@deepseek-ai/dsh-client-ui-react',
 
   /** Named runtime exports the client reads from a host module. */
   exports: {

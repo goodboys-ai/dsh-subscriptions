@@ -15,13 +15,32 @@ type Slot = {
   deps?: readonly unknown[] | undefined
   cleanup?: (() => void) | undefined
 }
-const internals = (
-  React as unknown as {
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: {
-      ReactCurrentDispatcher: { current: unknown }
-    }
+// React 19 stores the dispatcher directly in H. Swap the installed React's
+// dispatcher only during render and restore it even when the component throws.
+const react = React as unknown as {
+  __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: {
+    ReactCurrentDispatcher: { current: unknown }
   }
-).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED
+  __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {
+    H: unknown
+  }
+}
+const client =
+  react.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+const dispatcher = react.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED
+  ?.ReactCurrentDispatcher ?? {
+  get current() {
+    return client.H
+  },
+  set current(value: unknown) {
+    client.H = value
+  },
+}
+
+/** React 19 moved ref to props. Both versions warn on the other accessor. */
+export function elementRef<T = unknown>(element: ReactElement): { current: T } {
+  return ((client ? element.props : element) as { ref: { current: T } }).ref
+}
 
 /** Hook scheduling, ref wiring and prop propagation are faked; the component logic and RPC unwrapping are real. See the file header for what that excludes. */
 export class Component {
@@ -54,8 +73,8 @@ export class Component {
         })
       }
     }
-    const previous = internals.ReactCurrentDispatcher.current
-    internals.ReactCurrentDispatcher.current = {
+    const previous = dispatcher.current
+    dispatcher.current = {
       useState: (initial: any) => {
         const state = slot()
         if (!('value' in state))
@@ -96,7 +115,7 @@ export class Component {
     try {
       this.tree = this.renderBody()
     } finally {
-      internals.ReactCurrentDispatcher.current = previous
+      dispatcher.current = previous
     }
     for (const run of this.effects.splice(0)) run()
   }

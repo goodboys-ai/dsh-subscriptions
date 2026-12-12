@@ -90,7 +90,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Pin @deepseek-ai/* devDependencies to the matrix DSH version
+      - name: Pin DSH, Cordis, Schemastery and React for this host
         env:
           DSH_VERSION: ${{ matrix.dsh }}
         run: |

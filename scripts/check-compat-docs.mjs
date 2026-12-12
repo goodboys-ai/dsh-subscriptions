@@ -64,11 +64,11 @@ function readWindow() {
  * after the newest entry, excluding that line's prereleases.
  *
  * `nextMinor` is the newest entry's major with its minor incremented. The
- * `-0` suffix is load-bearing (see docs/compatibility.md): `<0.3.0` would
- * admit `0.3.0-rc.1`, while `<0.3.0-0` excludes the whole next minor line.
+ * `-0` suffix is load-bearing (see docs/compatibility.md): `<0.4.0` would
+ * admit `0.4.0-rc.1`, while `<0.4.0-0` excludes the whole next minor line.
  *
  * @param {string[]} window - window versions, oldest first.
- * @returns {string} the peer range, e.g. `>=0.1.7-rc.2 <0.3.0-0`.
+ * @returns {string} the peer range, e.g. `>=0.1.7-rc.2 <0.4.0-0`.
  */
 function expectedPeerRange(window) {
   const newest = window[window.length - 1]
