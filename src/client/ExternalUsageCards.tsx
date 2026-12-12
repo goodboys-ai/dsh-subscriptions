@@ -124,6 +124,32 @@ export function ExternalUsageCards({
       {SOURCES.map(({ id, name, ref }) => {
         const configured = status?.[id]?.configured === true
         const snapshot = usage[id]
+        const renderRows = (items: readonly UsageWindow[]) =>
+          items.map((window, index) => {
+            const label = externalUsageWindowLabel(t, window)
+            return (
+              <div key={index} style={styles.usageRow}>
+                <div style={styles.usageMeta}>
+                  <span style={styles.usageMetaLabel}>{label}</span>
+                  <span style={styles.usageMetaValue}>
+                    {quotaText(window.usedPercent, quotaMode, t)}
+                    {window.resetsAt === undefined
+                      ? ''
+                      : ` · ${t('usageResets', { date: new Date(window.resetsAt).toLocaleString() })}`}
+                    {window.resetsAt !== undefined &&
+                      window.resetsAt <= quotaNow &&
+                      ` · ${t('quotaExpiredWindow')}`}
+                  </span>
+                </div>
+                <UsageMeter
+                  window={window}
+                  t={t}
+                  observedAt={observedAt[id]}
+                  stale={errors[id] !== undefined || snapshot?.stale === true}
+                />
+              </div>
+            )
+          })
         return (
           <div key={id} style={styles.card}>
             <div style={styles.header}>
@@ -199,33 +225,7 @@ export function ExternalUsageCards({
                   {snapshot?.windows?.length === 0 && (
                     <p style={styles.status}>{t('usageEmpty')}</p>
                   )}
-                  {snapshot?.windows?.map((window, index) => {
-                    const label = externalUsageWindowLabel(t, window)
-                    return (
-                      <div key={index} style={styles.usageRow}>
-                        <div style={styles.usageMeta}>
-                          <span>{label}</span>
-                          <span>
-                            {quotaText(window.usedPercent, quotaMode, t)}
-                            {window.resetsAt === undefined
-                              ? ''
-                              : ` · ${t('usageResets', { date: new Date(window.resetsAt).toLocaleString() })}`}
-                            {window.resetsAt !== undefined &&
-                              window.resetsAt <= quotaNow &&
-                              ` · ${t('quotaExpiredWindow')}`}
-                          </span>
-                        </div>
-                        <UsageMeter
-                          window={window}
-                          t={t}
-                          observedAt={observedAt[id]}
-                          stale={
-                            errors[id] !== undefined || snapshot?.stale === true
-                          }
-                        />
-                      </div>
-                    )
-                  })}
+                  {renderRows(snapshot?.windows ?? [])}
                 </div>
               </div>
             )}

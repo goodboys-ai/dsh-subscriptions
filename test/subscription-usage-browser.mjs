@@ -393,7 +393,11 @@ try {
   const currentSection = remainingPanel.locator('section').first()
   await currentSection.getByText('剩余 87%', { exact: true }).waitFor()
   const settings = page.locator('[data-settings]')
-  const cards = ['OpenCode Go', 'Ollama Cloud'].map((name) =>
+  const cards = [
+    'OpenCode Go',
+    'Ollama Cloud',
+    'Fixture Provider (Magpie)',
+  ].map((name) =>
     settings.getByText(name, { exact: true }).locator('xpath=../..'),
   )
   for (const card of cards) {

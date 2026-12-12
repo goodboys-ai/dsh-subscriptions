@@ -266,7 +266,7 @@ async function waitForFixture(cookies) {
       )
       const signedIn = oauth.every((id) => accounts[id] !== undefined)
       const keys =
-        ['opencode-go', 'kimi-code', 'minimax', 'ollama-cloud'].every(
+        ['opencode-go', 'kimi-code', 'minimax', 'ollama-cloud', 'magpie'].every(
           (source) => external?.value?.[source]?.configured === true,
         ) && external?.value?.['minimax-cn']?.configured === false
       if (signedIn && keys) return accounts
@@ -329,6 +329,70 @@ async function checkUsageRpcs(cookies, accounts) {
     ) {
       wrong.push(
         `${endpoint}(${JSON.stringify(payload)}) → ${JSON.stringify(result)}`,
+      )
+    }
+  }
+  const magpie = await rpc(cookies, 'externalUsage', { source: 'magpie' })
+  const magpieProviders = magpie?.value?.providers ?? []
+  if (
+    magpie?.ok !== true ||
+    magpie.value.supported !== true ||
+    magpieProviders.length !== 2
+  ) {
+    wrong.push(
+      `externalUsage(magpie) should return two provider groups → ${JSON.stringify(magpie)}`,
+    )
+  } else {
+    const expected = [
+      {
+        id: 'claude',
+        name: 'Claude Code',
+        account: 'fixture@example.invalid',
+        plan: 'ultra',
+        kind: 'session',
+        percent: USAGE_PERCENT['magpie-claude'].percent,
+      },
+      {
+        id: 'codex',
+        name: 'Codex',
+        account: 'fixture-codex@example.invalid',
+        plan: 'pro',
+        kind: 'weekly',
+        percent: USAGE_PERCENT['magpie-codex'].percent,
+      },
+    ]
+    for (const [index, fixture] of expected.entries()) {
+      const provider = magpieProviders[index]
+      const account = provider?.accounts?.[0]
+      if (
+        provider?.id !== fixture.id ||
+        provider?.name !== fixture.name ||
+        (provider?.accounts?.length ?? 0) !== 1 ||
+        account?.account !== fixture.account ||
+        account?.plan !== fixture.plan ||
+        (account?.windows?.length ?? 0) !== 1 ||
+        account?.windows?.[0]?.kind !== fixture.kind ||
+        account?.windows?.[0]?.scope !== undefined ||
+        Math.abs(
+          (account?.windows?.[0]?.usedPercent ?? NaN) - fixture.percent,
+        ) > 1e-9
+      ) {
+        wrong.push(
+          `externalUsage(magpie) provider ${fixture.id} lost its hierarchy → ${JSON.stringify(provider)}`,
+        )
+      }
+    }
+    const codexCredits = magpieProviders.find(
+      (provider) => provider.id === 'codex',
+    )?.accounts?.[0]?.credits
+    if (
+      !isDeepStrictEqual(codexCredits, [
+        { text: '4321.00 credits', kind: 'balance' },
+        { label: 'Image generation', text: 'Unknown', kind: 'text' },
+      ])
+    ) {
+      wrong.push(
+        `externalUsage(magpie) lost Codex credits → ${JSON.stringify(codexCredits)}`,
       )
     }
   }
@@ -776,6 +840,9 @@ async function checkSettingsSection(cdp) {
       'Codex (ChatGPT)', 'Claude', 'Grok (X Premium)', 'GitHub Copilot', 'Google Antigravity',
       ${JSON.stringify(t.loggedInCount.replace('{count}', '1'))},
       'OpenCode Go', 'Kimi Code', 'MiniMax',
+      'Claude Code (Magpie)', 'Codex (Magpie)',
+      'fixture@example.invalid', 'fixture-codex@example.invalid',
+      '4321.00 credits', 'Image generation', 'Unknown',
       ${JSON.stringify(t.externalUsageConnected)},
     ]
     return wanted.filter(line => !text.includes(line))
@@ -806,6 +873,41 @@ async function checkSettingsSection(cdp) {
   if (!minimaxCard)
     throw new ProductFailure('MiniMax settings card missing before screenshot')
   await captureNamedScreenshot(cdp, 'settings-minimax')
+  const magpieProviderCard = await cdp.evaluate(`(() => {
+    const name = [...document.querySelectorAll(${JSON.stringify(`${outlet} span`)})].find(span => span.textContent === 'Claude Code (Magpie)')
+    if (!name) return false
+    name.parentElement.parentElement.scrollIntoView({ block: 'center' })
+    return true
+  })()`)
+  if (!magpieProviderCard)
+    throw new ProductFailure(
+      'Magpie provider settings card missing before screenshot',
+    )
+  const magpieTiming = await cdp.evaluate(`(() => {
+    const names = ['Claude Code (Magpie)', 'Codex (Magpie)']
+    const resetLabel = ${JSON.stringify(t.usageMeterReset.split('{duration}')[0])}
+    return names.map(name => {
+      const label = [...document.querySelectorAll(${JSON.stringify(`${outlet} span`)})].find(span => span.textContent === name)
+      const card = label?.parentElement?.parentElement
+      const meter = card?.querySelector('[role="img"][data-usage-color]')
+      return {
+        name,
+        meters: card?.querySelectorAll('[role="img"][data-usage-color]').length ?? 0,
+        markers: meter?.querySelectorAll('[data-usage-time-marker]').length ?? 0,
+        reset: meter?.getAttribute('title')?.includes(resetLabel) ?? false,
+      }
+    })
+  })()`)
+  if (
+    magpieTiming.some(
+      (row) => row.meters !== 1 || row.markers !== 1 || !row.reset,
+    )
+  ) {
+    throw new ProductFailure(
+      `Magpie settings windows lack a time cursor or reset label: ${JSON.stringify(magpieTiming)}`,
+    )
+  }
+  await captureNamedScreenshot(cdp, 'settings-magpie-providers')
   // The Claude card carries the read-only banked-reset disclosure. Bring it
   // into view and expand it, so its summary and per-grant rows are captured
   // rather than left below the fold.
@@ -1016,7 +1118,7 @@ function dialogSections(cdp) {
   return cdp.evaluate(`[...document.querySelectorAll('[role="dialog"] section')].map(section => ({
     name: [...(section.querySelector('span')?.childNodes ?? [])]
       .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim(),
-    percents: [...section.querySelectorAll('dd')].map(dd => /^\\s*(\\d+)%/.exec(dd.textContent ?? '')?.[1] ?? dd.textContent),
+    percents: [...section.querySelectorAll('dd')].filter(dd => dd.nextElementSibling?.hasAttribute('data-usage-color')).map(dd => /^\\s*(\\d+)%/.exec(dd.textContent ?? '')?.[1] ?? dd.textContent),
   }))`)
 }
 

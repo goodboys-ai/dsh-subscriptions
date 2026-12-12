@@ -24,10 +24,13 @@ const css = registerHooks({
   },
 })
 const {
+  AccountMeta,
   AccountWindows,
   CodexExhaustionNotice,
   compactSegment,
   createCurrentModelReader,
+  creditObservationStale,
+  currentDisplay,
   previewWindows,
   collapsedDisplays,
   expandedDisplays,
@@ -352,7 +355,7 @@ test('always mode pins the current provider and rotates the rest in display orde
   )
 })
 
-test('quota roster and usage calls include OpenCode Go and Kimi while tolerating OAuth status failure', async () => {
+test('one Magpie reply becomes dynamic provider groups with per-account preloaded usage', async () => {
   const calls: { endpoint: string; payload: unknown }[] = []
   const rpc = {
     call: async (_channel: string, endpoint: string, payload: unknown) => {
@@ -365,8 +368,55 @@ test('quota roster and usage calls include OpenCode Go and Kimi while tolerating
           value: {
             'opencode-go': { configured: true },
             'kimi-code': { configured: true },
+            magpie: { configured: true },
           },
         }
+      if (
+        endpoint.endsWith('.externalUsage') &&
+        (payload as { source?: string }).source === 'magpie'
+      ) {
+        return {
+          ok: true,
+          value: {
+            supported: true,
+            providers: [
+              {
+                id: 'claude',
+                name: 'Claude Code',
+                accounts: [
+                  {
+                    key: 'a',
+                    kind: 'subscription',
+                    account: 'a@example.invalid',
+                    plan: 'ultra',
+                    supported: true,
+                    windows: [{ kind: 'session', usedPercent: 10 }],
+                  },
+                  {
+                    key: 'b',
+                    kind: 'subscription',
+                    account: 'b@example.invalid',
+                    supported: true,
+                    windows: [{ kind: 'weekly', usedPercent: 20 }],
+                  },
+                ],
+              },
+              {
+                id: 'codex',
+                name: 'Codex',
+                accounts: [
+                  {
+                    key: 'c',
+                    kind: 'subscription',
+                    supported: true,
+                    windows: [{ kind: 'weekly', usedPercent: 30 }],
+                  },
+                ],
+              },
+            ],
+          },
+        }
+      }
       return {
         ok: true,
         value: {
@@ -376,14 +426,60 @@ test('quota roster and usage calls include OpenCode Go and Kimi while tolerating
       }
     },
   } satisfies Pick<ClientConnectionRpc, 'call'> as ClientConnectionRpc
-  const { roster, refreshed } = await loadBadgeRoster(rpc)
+  const { roster, refreshed, preloadedUsage, magpieState } =
+    await loadBadgeRoster(rpc)
+  assert.equal(magpieState, 'loaded')
   assert.deepEqual(
     roster.map((entry) => entry.provider),
-    ['opencode-go', 'kimi-coding'],
+    [
+      'opencode-go',
+      'kimi-coding',
+      'magpie-claude',
+      'magpie-claude',
+      'magpie-codex',
+    ],
   )
   assert.equal(refreshed.has('codex'), false)
-  await Promise.all(roster.map((entry) => usageOf(rpc, entry)))
+  assert.equal(refreshed.has('magpie-codex'), true)
+  assert.equal(preloadedUsage.size, 3)
+  assert.ok(
+    roster
+      .filter((entry) => entry.provider.startsWith('magpie-'))
+      .every(
+        (entry) =>
+          !entry.account.isDefault && entry.account.kind === 'subscription',
+      ),
+  )
+
+  const windowsOf = new Map<string, UsageWindow[]>()
+  for (const entry of roster) {
+    const key = `${entry.provider}:${entry.account.key}`
+    const preloaded = preloadedUsage.get(key)
+    const usage = preloaded ?? (await usageOf(rpc, entry))
+    if (usage.windows) windowsOf.set(key, usage.windows)
+  }
+  const displays = groupUsageDisplays(roster, windowsOf, new Map())
+  assert.deepEqual(
+    displays.slice(2).map((entry) => [entry.name, entry.accounts.length]),
+    [
+      ['Claude Code (Magpie)', 2],
+      ['Codex (Magpie)', 1],
+    ],
+  )
+  assert.deepEqual(
+    collapsedDisplays(displays, 'magpie').map((entry) => entry.name),
+    ['Claude Code (Magpie)'],
+  )
+  assert.equal(
+    expandedDisplays(displays, 'magpie-responses')[0]?.name,
+    'Claude Code (Magpie)',
+  )
+  // The initial all-provider read is reused; only fixed key providers fetch separately.
   assert.deepEqual(calls.slice(2), [
+    {
+      endpoint: 'subscriptions-auth.externalUsage',
+      payload: { source: 'magpie' },
+    },
     {
       endpoint: 'subscriptions-auth.externalUsage',
       payload: { source: 'opencode-go' },
@@ -393,6 +489,85 @@ test('quota roster and usage calls include OpenCode Go and Kimi while tolerating
       payload: { source: 'kimi-code' },
     },
   ])
+})
+
+test('Magpie accounts without aliases render distinct localized kind identities', () => {
+  for (const dictionary of [en, zh]) {
+    const translate = (
+      key: keyof typeof en,
+      params?: Record<string, unknown>,
+    ) =>
+      dictionary[key].replace(/\{(\w+)\}/g, (_, name: string) =>
+        String(params?.[name] ?? ''),
+      )
+    const render = (kind: string) =>
+      renderToStaticMarkup(
+        createElement(AccountMeta, {
+          account: { key: kind, kind, isDefault: false, windows: [] },
+          translate,
+        }),
+      )
+    const subscription = render('subscription')
+    const plan = render('plan')
+    assert.ok(subscription.includes(dictionary.magpieKindSubscription))
+    assert.ok(plan.includes(dictionary.magpieKindPlan))
+    assert.notEqual(subscription, plan)
+  }
+})
+
+test('all Magpie model routes resolve the same current dynamic provider group', () => {
+  const direct = display('codex')
+  const magpie = display('magpie-claude')
+  magpie.name = 'Claude Code (Magpie)'
+  for (const provider of ['magpie', 'magpie-responses', 'magpie-anthropic']) {
+    assert.equal(currentDisplay([direct, magpie], provider), magpie)
+  }
+  assert.equal(currentDisplay([direct, magpie], 'codex'), direct)
+})
+
+test('credit-only Magpie accounts stay in the badge with balances and text details', () => {
+  const provider = 'magpie-deepseek'
+  const account = {
+    key: 'balance',
+    kind: 'balance',
+    isDefault: false,
+  }
+  const credits = [
+    { text: '$12.34', kind: 'balance' as const },
+    { label: 'Granted', text: '$5.00', kind: 'balance' as const },
+  ]
+  const rows = groupUsageDisplays(
+    [{ provider, account, providerName: 'DeepSeek (Magpie)' }],
+    new Map(),
+    new Map(),
+    new Map([['magpie-deepseek:balance', credits]]),
+  )
+  assert.equal(rows.length, 1)
+  assert.deepEqual(rows[0]?.accounts[0]?.windows, [])
+  assert.equal(compactSegment(rows[0]!), 'DeepSeek (Magpie) $12.34')
+  const translate = (key: keyof typeof en) => en[key]
+  const html = renderToStaticMarkup(
+    createElement(AccountWindows, {
+      windows: [],
+      credits,
+      model: undefined,
+      observedAt: Date.now(),
+      stale: true,
+      translate,
+    }),
+  )
+  assert.match(html, /Balance/)
+  assert.match(html, /Granted/)
+  assert.match(html, /\$12\.34/)
+  assert.match(html, /\$5\.00/)
+  assert.match(html, new RegExp(en.usageMeterStale))
+  assert.ok(!html.includes(en.usageNoVisibleModels))
+  const now = Date.now()
+  assert.equal(creditObservationStale(Number.NaN, false, now), true)
+  assert.equal(creditObservationStale(Infinity, false, now), true)
+  assert.equal(creditObservationStale(now + 1, false, now), true)
+  assert.equal(creditObservationStale(now, false, now), false)
+  assert.equal(creditObservationStale(now - 60_000, false, now), false)
 })
 
 test("grouping merges a provider's accounts into one row in roster order and drops accounts without windows", () => {

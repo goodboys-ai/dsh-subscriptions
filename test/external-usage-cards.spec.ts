@@ -11,6 +11,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { externalUsageWindowLabel } from '../src/client/ExternalUsageCards.js'
+import {
+  magpieGatewayActionsVisible,
+  magpieWindowPreview,
+  MAGPIE_WINDOW_PREVIEW_LIMIT,
+} from '../src/client/MagpieUsageCards.js'
 import { en, zh } from '../src/client/locales.js'
 import type { UsageWindow } from '../src/client/SubscriptionsSection.js'
 
@@ -70,4 +75,37 @@ test('windows without a scope, and the monthly pool, keep their labels in both l
       dictionary.usageMonthly,
     )
   }
+})
+
+test('Magpie settings preview keeps four rows and retains the rest for its disclosure', () => {
+  const windows = Array.from(
+    { length: MAGPIE_WINDOW_PREVIEW_LIMIT + 2 },
+    (_, i) => ({
+      kind: 'other' as const,
+      scope: `window-${i}`,
+      usedPercent: i,
+    }),
+  )
+  const { shown, hidden } = magpieWindowPreview(windows)
+  assert.equal(MAGPIE_WINDOW_PREVIEW_LIMIT, 4)
+  assert.deepEqual(shown, windows.slice(0, 4))
+  assert.deepEqual(hidden, windows.slice(4))
+  assert.equal(shown[0], windows[0])
+  assert.equal(hidden[1], windows[5])
+  assert.equal(windows.length, 6, 'the source list is not mutated')
+})
+
+test('an initial Magpie usage failure keeps manual retry actions visible', () => {
+  assert.equal(magpieGatewayActionsVisible(true, false, undefined), false)
+  assert.equal(magpieGatewayActionsVisible(true, false, 'network failed'), true)
+  assert.equal(magpieGatewayActionsVisible(true, true, 'refresh failed'), true)
+  assert.equal(magpieGatewayActionsVisible(false, false, undefined), true)
+})
+
+test('Magpie empty copy describes filtered percentage windows in both locales', () => {
+  assert.match(
+    en.externalUsageMagpieEmpty,
+    /displayable percentage quota windows/,
+  )
+  assert.match(zh.externalUsageMagpieEmpty, /百分比额度窗口/)
 })

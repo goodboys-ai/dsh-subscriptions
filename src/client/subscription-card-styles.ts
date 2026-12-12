@@ -111,10 +111,32 @@ export const subscriptionCardStyles: Record<string, CSSProperties> = {
   usageRow: { display: 'flex', flexDirection: 'column', gap: 3 },
   usageMeta: {
     display: 'flex',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     gap: 8,
+    minWidth: 0,
     fontSize: 12,
     lineHeight: '18px',
     color: 'var(--dsw-alias-label-tertiary)',
+  },
+  usageMetaLabel: {
+    flex: '1 1 220px',
+    minWidth: 0,
+    overflowWrap: 'anywhere',
+  },
+  usageMetaValue: {
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflowWrap: 'anywhere',
+    textAlign: 'right',
+  },
+  usageMore: {
+    marginTop: 4,
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontSize: 12,
+  },
+  usageMoreSummary: {
+    cursor: 'pointer',
+    color: 'var(--dsw-alias-label-secondary)',
   },
 }

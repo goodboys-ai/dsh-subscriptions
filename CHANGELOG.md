@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.4.0 — 2026-12-10
+
+- **Magpie allowance reporting joins Settings and the status bar.** Gateway
+  replies are grouped by actual provider and account, with plan, reset, balance,
+  text-credit, observation, and elapsed-window details preserved. Refreshes,
+  stale states, and account disclosures use the same shared reply without
+  exposing vendor credentials.
+- **Magpie can supply native web search and page fetch, behind an opt-in.** Set
+  `magpie.web: true` to let DSH route `web_search` and `web_fetch` through
+  Magpie's MCP endpoint, with citations, Markdown pages, and long-page
+  truncation state. Without that opt-in the providers stay registered but report
+  unavailable, so a profile that never enabled Magpie keeps the host's existing
+  provider selection. Once enabled, a profile that leaves provider selection
+  unset while several providers are available must choose one explicitly because
+  DSH reports `WEB_PROVIDER_AMBIGUOUS`.
+- **Gateway handling is hardened.** Non-loopback gateways require HTTPS and a
+  key with the required permissions, redirects are refused, credentials and
+  upstream error text are redacted, and display labels and credit text reject
+  control characters and oversized values. Remote cleartext credentials and
+  duplicate account-key suffixes are rejected. Provider descriptions are
+  available in English and Chinese.
+- **Coverage includes the full DSH support window.** Tests exercise gateway
+  response mapping, native provider registration and selection, MCP transport,
+  cancellation, response limits, UI states, and host E2E fixtures.
+
 ## v0.3.13 — 2026-11-30
 
 - **Copilot cross-provider histories are sanitized at the adapter boundary.**

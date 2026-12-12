@@ -4,16 +4,22 @@ import { ExternalUsageController } from '../src/providers/external-usage-control
 
 test('usage-only status reports configured refs without returning their values', async () => {
   const refs = new Map([['OPENCODE_GO_API_KEY', 'go-secret']])
-  const controller = new ExternalUsageController(async (name) => {
-    const value = refs.get(name)
-    return value === undefined ? undefined : { value }
-  })
+  const controller = new ExternalUsageController(
+    async (name) => {
+      const value = refs.get(name)
+      return value === undefined ? undefined : { value }
+    },
+    (async () => {
+      throw new Error('Magpie is offline in this fixture')
+    }) as typeof fetch,
+  )
   assert.deepEqual(await controller.status(), {
     'opencode-go': { configured: true },
     'kimi-code': { configured: false },
     minimax: { configured: false },
     'minimax-cn': { configured: false },
     'ollama-cloud': { configured: false },
+    magpie: { configured: false },
   })
   assert.ok(!JSON.stringify(await controller.status()).includes('go-secret'))
   await assert.rejects(() => controller.usage('kimi-code'), /not configured/)
@@ -188,7 +194,9 @@ test('Ollama Cloud honors a custom credential ref override', async () => {
       seen.push(name)
       return name === 'CUSTOM_OLLAMA_REF' ? { value: 'k' } : undefined
     },
-    fetch,
+    (async () => {
+      throw new Error('Magpie is offline in this fixture')
+    }) as typeof fetch,
     { 'ollama-cloud': 'CUSTOM_OLLAMA_REF' },
   )
   assert.deepEqual(await controller.status(), {
@@ -197,6 +205,7 @@ test('Ollama Cloud honors a custom credential ref override', async () => {
     minimax: { configured: false },
     'minimax-cn': { configured: false },
     'ollama-cloud': { configured: true },
+    magpie: { configured: false },
   })
   assert.ok(seen.includes('CUSTOM_OLLAMA_REF'))
 })
@@ -245,4 +254,66 @@ test('usage snapshots ref and host before the first await', async () => {
     seen.find((call) => call.url === 'http://host-b/api/balance'),
     { url: 'http://host-b/api/balance', auth: 'Bearer fast-key' },
   )
+})
+
+test('Magpie discovers a keyless loopback gateway before reading quotas', async () => {
+  const calls: string[] = []
+  const signal = new AbortController().signal
+  const controller = new ExternalUsageController(async () => undefined, (async (
+    url: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    calls.push(String(url))
+    if (String(url).endsWith('/api/hello')) {
+      return Response.json({ name: 'magpie', version: '0.1.4340' })
+    }
+    assert.equal(String(url), 'http://127.0.0.1:3425/v1/magpie/quotas')
+    assert.ok(init?.signal instanceof AbortSignal)
+    assert.equal(init?.signal?.aborted, false)
+    return Response.json({ data: [] })
+  }) as typeof fetch)
+  assert.equal((await controller.status()).magpie.configured, true)
+  assert.equal(
+    (await controller.status()).magpie.configured,
+    true,
+    'a fresh probe is reused instead of repeating the request',
+  )
+  assert.deepEqual(await controller.usage('magpie', signal), {
+    supported: true,
+    providers: [],
+  })
+  assert.deepEqual(calls, [
+    'http://127.0.0.1:3425/api/hello',
+    'http://127.0.0.1:3425/v1/magpie/quotas',
+  ])
+})
+
+test('Magpie manual remote usage uses asked=1 with its custom ref and cancellation', async () => {
+  const signal = new AbortController().signal
+  let calls = 0
+  const controller = new ExternalUsageController(
+    async (name) =>
+      name === 'CUSTOM_MAGPIE_REF' ? { value: 'gateway-secret' } : undefined,
+    (async (url: string | URL | Request, init?: RequestInit) => {
+      calls += 1
+      assert.equal(
+        String(url),
+        'https://gateway.example.invalid/v1/magpie/quotas?asked=1',
+      )
+      assert.equal(
+        (init?.headers as Record<string, string>).authorization,
+        'Bearer gateway-secret',
+      )
+      assert.ok(init?.signal instanceof AbortSignal)
+      assert.equal(init?.signal?.aborted, false)
+      return Response.json({ data: [] })
+    }) as typeof fetch,
+    { magpie: 'CUSTOM_MAGPIE_REF' },
+    undefined,
+    'https://gateway.example.invalid/v1',
+  )
+  assert.equal((await controller.status()).magpie.configured, true)
+  assert.equal(calls, 0, 'a configured remote key needs no loopback probe')
+  await controller.usage('magpie', signal, true)
+  assert.equal(calls, 1)
 })

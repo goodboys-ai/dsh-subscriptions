@@ -175,8 +175,8 @@ export function OllamaCard({
               return (
                 <div key={index} style={styles.usageRow}>
                   <div style={styles.usageMeta}>
-                    <span>{label}</span>
-                    <span>
+                    <span style={styles.usageMetaLabel}>{label}</span>
+                    <span style={styles.usageMetaValue}>
                       {quotaText(window.usedPercent, quotaMode, t)}
                       {window.resetsAt === undefined
                         ? ''

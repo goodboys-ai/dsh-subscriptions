@@ -170,6 +170,19 @@ export const en = {
   externalUsageConnected: 'API key configured',
   externalUsageNotConfigured: 'Not configured',
   externalUsageApiKey: 'API key',
+  externalUsageMagpieConnected: 'Gateway configured',
+  externalUsageMagpieEmpty: 'No displayable percentage quota windows',
+  magpieAccountsReported: '{count} account(s) reported',
+  magpieNoProviders: 'Magpie reports no provider allowances',
+  magpieKindSubscription: 'Subscription',
+  magpieKindPlan: 'Key plan',
+  magpieKindBalance: 'Key balance',
+  magpieBalance: 'Balance',
+  magpieCredit: 'Credits',
+  magpieAccountReadFailed:
+    'Magpie could not read this allowance; displayed windows are from the last successful read.',
+  externalUsageMagpieConfigure:
+    'Start Magpie on this machine, or configure {ref} and magpie.baseURL for a remote gateway.',
   externalUsageConfigure:
     'No API key found at {ref}. Add one in Settings → Models.',
   externalUsageUnavailable: 'Usage status unavailable: {message}',
@@ -454,6 +467,18 @@ export const zh = {
   externalUsageConnected: '已配置 API 密钥',
   externalUsageNotConfigured: '未配置',
   externalUsageApiKey: 'API 密钥',
+  externalUsageMagpieConnected: '网关已配置',
+  externalUsageMagpieEmpty: '没有可显示的百分比额度窗口',
+  magpieAccountsReported: '报告了 {count} 个账号',
+  magpieNoProviders: 'Magpie 未报告任何提供商额度',
+  magpieKindSubscription: '订阅',
+  magpieKindPlan: '密钥套餐',
+  magpieKindBalance: '密钥余额',
+  magpieBalance: '余额',
+  magpieCredit: '额度',
+  magpieAccountReadFailed: 'Magpie 无法读取此额度；所示窗口来自上次成功读取。',
+  externalUsageMagpieConfigure:
+    '请启动本机 Magpie，或为远程网关配置 {ref} 和 magpie.baseURL。',
   externalUsageConfigure:
     '未在 {ref} 找到 API 密钥。请在「设置 → 模型」中添加。',
   externalUsageUnavailable: '无法获取用量状态：{message}',

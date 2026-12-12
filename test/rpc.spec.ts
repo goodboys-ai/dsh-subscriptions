@@ -64,7 +64,12 @@ async function mount(
   // codexClientVersion pins the presented version so `status` never reaches
   // for the npm registry (the hermetic run blocks it); the config branch is
   // the deterministic one for a mounted-plugin test.
-  ctx.plugin(plugin, { providers: ['codex'], codexClientVersion: '0.153.4' })
+  ctx.plugin(plugin, {
+    providers: ['codex'],
+    codexClientVersion: '0.153.4',
+    // Never discover a developer's real loopback gateway in a unit test.
+    magpie: { baseURL: 'https://magpie.example.invalid/v1' },
+  })
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.ok(fake.registered(), 'the subscriptions-auth routes were registered')
   return fake.handler
@@ -87,6 +92,7 @@ test('usage-only RPC reports key presence and rejects unknown sources without ex
       minimax: { configured: false },
       'minimax-cn': { configured: false },
       'ollama-cloud': { configured: false },
+      magpie: { configured: false },
     },
   })
   assert.ok(!JSON.stringify(status).includes('go-secret'))

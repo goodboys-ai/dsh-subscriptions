@@ -144,6 +144,9 @@ test('every signed-in usage account shows up in the bar', async (t) => {
       'copilot',
       'antigravity',
     ] satisfies ProviderId[],
+    // The fetch fake answers only explicit provider URLs; do not probe a real
+    // loopback Magpie when the test runs on a developer machine.
+    magpie: { baseURL: 'https://magpie.example.invalid/v1' },
   })
   await new Promise((resolve) => {
     setTimeout(resolve, 50)

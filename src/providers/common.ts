@@ -727,6 +727,15 @@ export interface ResetCredit {
   cooldownUntil?: number
 }
 
+/** A non-percentage allowance such as a cash balance, credit grant, or text status. */
+export interface UsageCredit {
+  /** Provider-supplied label; clients use a localized kind fallback when absent. */
+  label?: string
+  /** Magpie/provider-formatted amount or status, never an error message. */
+  text: string
+  kind?: 'balance' | 'text'
+}
+
 /** Subscription usage of one provider, as served by the `usage` RPC endpoint. */
 export interface ProviderUsage {
   /** Original successful observation time, preserved across cache reads. */
@@ -737,6 +746,8 @@ export interface ProviderUsage {
   supported: boolean
   /** Usage windows in display order. */
   windows?: UsageWindow[]
+  /** Balances and text allowances that cannot be represented by a percentage meter. */
+  credits?: UsageCredit[]
   /** Plan name the usage endpoint reported, when present. */
   plan?: string
   /** Banked Codex resets or Claude grants, when the provider discloses them. */
