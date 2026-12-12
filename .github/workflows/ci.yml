@@ -249,6 +249,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      - name: Check Markdown prose unwrapping
+        run: node scripts/check-markdown-prose.mjs
       - run: pnpm lint
 
   ci-gate:
