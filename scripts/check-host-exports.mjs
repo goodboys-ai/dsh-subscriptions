@@ -14,7 +14,7 @@
  * stale.
  *
  * Usage:
- *   node scripts/check-host-exports.mjs --dsh 0.2.0-rc.2
+ *   node scripts/check-host-exports.mjs --dsh 0.3.0-rc.1
  *   node scripts/check-host-exports.mjs --all            # every version in dsh-versions.txt
  *
  * Exit 0 when src compiles against every requested version, 1 when the
@@ -24,6 +24,7 @@
  * cached under the OS temp dir per version.
  */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -85,7 +86,7 @@ function currentVersion(name) {
 /**
  * Install spec for one host package. DSH-tracking packages always install at
  * the exact target version being checked — the range in package.json (e.g.
- * `>=0.1.7-rc.2 <0.3.0`) is a deployment concern; this check needs that one
+ * `>=0.1.7-rc.2 <0.4.0-0`) is a deployment concern; this check needs that one
  * version's type declarations. Independently-versioned packages (cordis,
  * schemastery) install at their own package.json version.
  */
@@ -103,11 +104,13 @@ class MissingHostPackage extends Error {}
 
 /** Install the host packages at one DSH version into a cached temp dir. */
 function installHost(version) {
-  const dir = join(tmpdir(), 'dsh-host-exports', version)
+  // A local --all run can use different framework pins from a matrix job.
+  const specs = hostPackages().map((name) => installSpec(name, version))
+  const key = createHash('sha256').update(JSON.stringify(specs)).digest('hex')
+  const dir = join(tmpdir(), 'dsh-host-exports', version, key)
   const marker = join(dir, '.installed')
   if (!existsSync(marker)) {
     mkdirSync(dir, { recursive: true })
-    const specs = hostPackages().map((name) => installSpec(name, version))
     console.log(
       `installing ${specs.length} @deepseek-ai/* packages for DSH ${version} ...`,
     )

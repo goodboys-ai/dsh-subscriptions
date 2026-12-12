@@ -110,18 +110,80 @@ test('image request targets fit the long edge and carry both host projection sha
     height: 949,
     maxPixels: 1_898_000,
     maxBytes: 3_750_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 3_750_000,
   })
   assert.deepEqual(imageRequestTarget(TALL, LIMIT), {
     width: 1545,
     height: 2000,
     maxPixels: 3_090_000,
     maxBytes: 3_750_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 3_750_000,
   })
   assert.equal(
     imageRequestTarget({ width: 2000, height: 2000 }, LIMIT),
     undefined,
   )
   assert.equal(imageRequestTarget(SMALL, LIMIT), undefined)
+})
+
+test('both host target formats stay valid even when the preferred size exceeds the cap', () => {
+  for (const ref of [
+    WIDE,
+    TALL,
+    { ...SMALL, bytes: LIMIT.maxBytes + 1 },
+    { ...TALL, width: 1 },
+  ]) {
+    for (const limit of [
+      LIMIT,
+      { ...LIMIT, softBytes: 1_000_000 },
+      { ...LIMIT, softBytes: 5_000_000 },
+    ]) {
+      const target = imageRequestTarget(ref, limit)
+      assert.ok(target)
+      for (const value of [
+        target.width,
+        target.height,
+        target.maxBytes,
+        target.maxImageBytes,
+        target.imageTargetBytes,
+      ]) {
+        assert.ok(Number.isSafeInteger(value) && value > 0)
+      }
+      assert.equal(target.maxImageBytes, LIMIT.maxBytes)
+      assert.equal(target.imageTargetBytes, target.maxBytes)
+      assert.ok(target.imageTargetBytes <= target.maxImageBytes)
+    }
+  }
+})
+
+test('invalid route limits and a host hard-cap failure never send the stored original', async () => {
+  const { attachments, calls } = store()
+  for (const invalid of [
+    { maxEdge: 1.5 },
+    { maxBytes: 0 },
+    { softBytes: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    await assert.rejects(
+      resolveImages(withImages(TALL), attachments, undefined, {
+        ...LIMIT,
+        ...invalid,
+      }),
+      RangeError,
+    )
+  }
+  const failure = Object.assign(new Error('image too large'), {
+    code: 'IMAGE_REQUEST_TOO_LARGE',
+  })
+  attachments.readImageRequest = async () => {
+    throw failure
+  }
+  await assert.rejects(
+    resolveImages(withImages(TALL), attachments, undefined, LIMIT),
+    failure,
+  )
+  assert.deepEqual(calls, [])
 })
 
 test('softBytes re-encodes a large stored image without changing its dimensions', () => {
@@ -135,6 +197,8 @@ test('softBytes re-encodes a large stored image without changing its dimensions'
     height: 600,
     maxPixels: 480_000,
     maxBytes: 1_000_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 1_000_000,
   })
 })
 
@@ -152,6 +216,8 @@ test('soft-byte projection passes the capped maxBytes to the host reader', async
       height: 600,
       maxPixels: 480_000,
       maxBytes: 1_000_000,
+      maxImageBytes: 3_750_000,
+      imageTargetBytes: 1_000_000,
     },
   ])
 })

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.0 — 2026-12-12
+
+- **DSH 0.3.0-rc.1 support.** The gated window is now `0.1.7-rc.2`,
+  `0.2.2-rc.5`, and `0.3.0-rc.1`; `0.2.0-rc.2` and `0.2.1-rc.5` leave it under
+  the sliding-window rule, so this release drops DSH support and uses a minor
+  version. Peers move to `>=0.1.7-rc.2 <0.4.0-0`, with `cordis` and
+  `schemastery` covering all three supported minor lines.
+- **Image requests.** DSH 0.3.0-rc.1 and the 0.2.3 alphas require both a hard
+  byte limit and a preferred target. Older hosts still receive `maxBytes`. An
+  explicit hard-limit failure stops the request before the original image can be
+  sent.
+- **Client compatibility.** The host contract check verifies the shell table and
+  modules registered by the default Web composition. It checks public exports in
+  the browser entry, including dynamically loaded primitives.
+- **CI.** Each version builds with its CLI's Cordis and Schemastery minimums and
+  the corresponding React runtime and types. The packed plugin still builds once
+  against the window floor.
+
 ## v0.4.0 — 2026-12-10
 
 - **Magpie allowance reporting joins Settings and the status bar.** Gateway

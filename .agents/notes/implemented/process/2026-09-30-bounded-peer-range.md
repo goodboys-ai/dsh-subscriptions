@@ -5,7 +5,7 @@ Status: implemented
 ## Problem
 
 The
-[2026-09-29 exact-version disjunction](../archived/process/2026-09-29-exact-peer-disjunction.md)
+[2026-09-29 exact-version disjunction](../../archived/process/2026-09-29-exact-peer-disjunction.md)
 pins the six `@deepseek-ai/dsh-*` peers to an exact-version disjunction that the
 DSH plugin manager enforces at install time. Every host RC the plugin has not
 explicitly listed rejects installation for users on that version — observed
@@ -31,11 +31,15 @@ the gap".
 
 The six `@deepseek-ai/dsh-*` peerDependencies are declared as a **bounded
 interval**: `>=<window floor> <(newest gated minor line + 1).0-0`, currently
-`>=0.1.7-rc.2 <0.3.0-0`. The floor moves with the window floor; the ceiling
-slides when a new minor line passes the gate (after `0.3.0-rc.1` gates, the
-ceiling becomes `<0.4.0-0`). The ceiling must carry the `-0` suffix: under
-`includePrerelease` semantics, `<0.3.0` admits `0.3.0-rc.1`, while `<0.3.0-0`
-blocks the entire `0.3.0` line (verified against the `semver` package directly).
+`>=0.1.7-rc.2 <0.4.0-0`. The floor moves with the window floor; the ceiling
+slides when a new minor line passes the gate — `0.3.0-rc.1` gating moved it to
+`<0.4.0-0`. The ceiling must carry the `-0` suffix: under `includePrerelease`
+semantics, `<0.4.0` admits `0.4.0-rc.1`, while `<0.4.0-0` blocks the entire
+`0.4.0` line (verified against the `semver` package directly). The `cordis` and
+`schemastery` peers cover each gated host's minor line
+(`~4.0.4 || ~4.1.0 || ~4.2.0` and `~3.18.4 || ~3.19.0 || ~3.20.0`). Package
+managers resolve these peers. The host's load check considers only DSH
+requirements.
 
 The technical premise is verified, not assumed. The DSH 0.2.0-rc.2 plugin
 manager evaluates `@deepseek-ai/dsh-*` peers with
@@ -118,7 +122,7 @@ emergency-tightening PR lands fast, README and `docs/compatibility.md` state
 emits a drift warning on out-of-window hosts at startup.
 
 This note supersedes the exact-disjunction decision in
-[2026-09-29-exact-peer-disjunction.md](../archived/process/2026-09-29-exact-peer-disjunction.md);
+[2026-09-29-exact-peer-disjunction.md](../../archived/process/2026-09-29-exact-peer-disjunction.md);
 that note's core argument — a peer declaration is an install-time-enforced
 promise — still stands and is why this note keeps both bounds. The window rule
 (including the transition clause) is implemented in `docs/compatibility.md` and

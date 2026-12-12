@@ -13,7 +13,7 @@
 # the host E2E, scripts/host-e2e.sh.
 #
 # Usage:
-#   DSH_VERSION=0.2.0-rc.2 bash scripts/boot-smoke.sh
+#   DSH_VERSION=0.3.0-rc.1 bash scripts/boot-smoke.sh
 #   PLUGIN_SOURCE=/path/to/checkout bash scripts/boot-smoke.sh   # default: this repo
 #   DSH_BIN=/path/to/dsh bash scripts/boot-smoke.sh              # default: the one npx installs for <v>
 #   KEEP_SMOKE_HOME=1 bash scripts/boot-smoke.sh                  # keep the temp profile for inspection
@@ -93,8 +93,8 @@ fail() {
     tail -80 "$SMOKE_HOME/plugin-add.log" >&2 || true
   fi
   if grep -qi "incompatible with dsh" "$SMOKE_HOME/plugin-add.log" 2>/dev/null; then
-    echo "hint: the plugin's @deepseek-ai/* peer pins don't match DSH $DSH_VERSION." >&2
-    echo "hint: bump the pins per docs/compatibility.md, or test against the DSH version they pin." >&2
+    echo "hint: the plugin's @deepseek-ai/dsh-* peer range doesn't match DSH $DSH_VERSION." >&2
+    echo "hint: update the range per docs/compatibility.md, or test against a supported DSH version." >&2
   fi
   echo "--- web.log tail ---" >&2
   tail -40 "$WEB_LOG" >&2 || true

@@ -27,13 +27,14 @@ believe the host provides, which is exactly the belief that went stale.
 **One manifest of runtime host assumptions.** `src/client/host-contract.ts`
 lists the host names the client uses that the compiler cannot check: icons,
 slots, context services, DOM markers, theme tokens, slot-crash diagnostics, and
-the shell's static module table, each next to the host package that owns it. The
-module has no imports, so plain Node scripts load it directly.
+the shell's static table and default Web providers, each next to its owning
+package. The module has no imports, so plain Node scripts load it directly.
 
 - `scripts/check-host-contract.mjs --dsh <v>` checks that each entry appears in
   that version's published JavaScript, per CI matrix version and nightly against
-  the newest DSH on npm. The check is textual; the E2E covers the runtime path
-  of what it renders.
+  the newest DSH on npm. The check reads the browser entry’s public exports and
+  the module IDs registered by the shell and immediately loaded rows. The E2E
+  covers the runtime paths it renders.
 - `test/host-contract.spec.ts` scans `src/client` and fails both when code uses
   an unlisted host name and when a listed name is no longer used. The scan reads
   literals in any quote style and namespace-import members, and its self-tests

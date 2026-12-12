@@ -22,7 +22,13 @@ import type {
   OllamaSettingsView,
 } from '../src/client/ollama-draft.js'
 import { validateOllamaSettings } from '../src/providers/ollama-settings.js'
-import { Component, nodes, settle, text } from './component-harness.js'
+import {
+  Component,
+  elementRef,
+  nodes,
+  settle,
+  text,
+} from './component-harness.js'
 import type { Node } from './component-harness.js'
 
 const t = (key: SubscriptionsKey, params?: Record<string, unknown>) =>
@@ -113,7 +119,7 @@ function mount(rpc: ConnectionHandle['rpc']) {
       onClose: () => {},
       onSaved: () => {},
     })
-    ;(tree as unknown as { ref: { current: unknown } }).ref.current = dialog
+    elementRef(tree).current = dialog
     return tree
   })
   return {

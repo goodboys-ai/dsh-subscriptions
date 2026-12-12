@@ -25,7 +25,13 @@ import { en } from '../src/client/locales.js'
 import type { SubscriptionsKey } from '../src/client/locales.js'
 import type { ProviderPreferences } from '../src/provider-settings.js'
 import type { SubscriptionProvider } from '../src/client/SubscriptionsSection.js'
-import { Component, nodes, settle, text } from './component-harness.js'
+import {
+  Component,
+  elementRef,
+  nodes,
+  settle,
+  text,
+} from './component-harness.js'
 import type { Node } from './component-harness.js'
 
 const t = (key: SubscriptionsKey, params?: Record<string, unknown>) =>
@@ -176,16 +182,14 @@ function manager(
         closed++
       },
     })
-    ;(tree as unknown as { ref: { current: unknown } }).ref.current = dialog
+    elementRef(tree).current = dialog
     return tree
   })
   component.render()
   const child = nodes(component.tree).find(
     (node) => node.type === ProviderModelEditor,
   )!
-  const ref = (
-    child as unknown as { ref: { current: ProviderModelEditorHandle | null } }
-  ).ref
+  const ref = elementRef<ProviderModelEditorHandle | null>(child)
   const models = editor(rpc, ref, child.props.onDirtyChange)
   return {
     component,

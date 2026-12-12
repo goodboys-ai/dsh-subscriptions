@@ -90,24 +90,14 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Pin @deepseek-ai/* devDependencies to the matrix DSH version
+      - name: Pin DSH, Cordis, Schemastery and React for this host
         env:
           DSH_VERSION: ${{ matrix.dsh }}
         run: |
-          node -e "
-            const fs = require('fs')
-            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
-            const version = process.env.DSH_VERSION
-            // Only the build inputs move: peerDependencies are the shipped
-            // bounded range and must stay identical in every
-            // job, since one packed tarball serves the whole window.
-            // cordis and schemastery are versioned independently of DSH.
-            const isDshPrerelease = (v) => /^\\d+\\.\\d+\\.\\d+-(alpha|beta|rc)(\\.|$)/.test(String(v).replace(/^[~^]/, ''))
-            for (const [name, current] of Object.entries(pkg.devDependencies ?? {})) {
-              if (name.startsWith('@deepseek-ai/') && isDshPrerelease(current)) pkg.devDependencies[name] = version
-            }
-            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n')
-          "
+          # Only the build inputs move: peerDependencies are the shipped
+          # bounded range and must stay identical in every job, since one
+          # packed tarball serves the whole window.
+          node scripts/pin-matrix-deps.mjs "$DSH_VERSION"
           grep '"@deepseek-ai/dsh-llm"' package.json
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm build

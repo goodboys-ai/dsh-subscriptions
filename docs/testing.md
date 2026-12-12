@@ -123,10 +123,13 @@ next to the fix.
 
 Installs that DSH version's `@deepseek-ai/*` packages into a temp dir, then runs
 the repo's own `tsc --noEmit` over `src/` with `@deepseek-ai/*` redirected at
-the temp install. Only packages whose current pin is a DSH prerelease move;
-cordis and schemastery keep their own versions. If `src/` compiles, every host
-export the plugin references by type exists in that version. `--all` covers
-every version in `dsh-versions.txt` with installs cached per version.
+the temp install. Local checks keep the configured Cordis and Schemastery
+development versions. Before install, each CI matrix job runs
+`node scripts/pin-matrix-deps.mjs <version>` to select the CLI's minimum
+patches, check both tilde ranges against the published peers and match the React
+runtime and types to the host UI. If `src/` compiles, every host export the
+plugin references by type exists in that version. `--all` covers every version
+in `dsh-versions.txt` with installs cached per version.
 
 Catches: a host that renamed or removed a typed export, which would stop the
 whole plugin tree from loading. The TypeScript build catches this only for the
@@ -144,18 +147,17 @@ never mounts our entry; a removed DOM marker only breaks layout; an undefined
 theme token styles nothing. Each of these assumptions is listed once in
 `src/client/host-contract.ts`, next to the host package that owns it: icons,
 slots, context services, DOM markers, theme tokens, the slot renderer's crash
-diagnostics, and the shell's static module table.
+diagnostics, the static module table and the default Web providers.
 
-The script installs that DSH version's host packages and checks every entry
-against their shipped JavaScript. It also checks that every module
-`lib/client.js` loads is a key of the shell's module table, because the shell
-serves no other module. A failing entry names the package and what the client
-loses.
+For each external specifier in `lib/client.js`, the check requires a static
+shell key or a registration from an immediately loaded row of the default Web
+composition. On DSH 0.3, the React row supplies its `provides` keys and UI
+primitives register their package name. The check reads named ESM exports on
+older hosts and public assignments in the main browser factory on newer ones.
+Neither an internal declaration nor a private chunk counts as an export.
 
-The check is textual: it proves each name ships in the package that should own
-it, not that the host still uses it the way the client expects. A slot name that
-survives only in dead code passes here. The host E2E covers the runtime path for
-the slots, markers, and icons it renders.
+These are static checks. A slot name in dead code can pass, and a registered
+factory can throw. The host E2E covers the slots, markers and icons it renders.
 
 Two pieces keep the manifest honest:
 
@@ -178,15 +180,12 @@ Creates an isolated `DSH_HOME` (a `mktemp` dir; never the user's real profiles),
 installs this plugin into the `web` profile with `dsh plugin add`, boots
 `dsh web --no-open --port 0`, and asserts:
 
-- the plugin installs. This is a real gate: DSH's plugin manager enforces
-  `@deepseek-ai/*` peer versions at install time (semver with
-  `includePrerelease`; an out-of-range host is rejected unless the user grants
-  an exact `dsh plugin allow-version` exemption). The bounded peer range
-  (`>=0.1.7-rc.2 <0.3.0-0`, see `docs/compatibility.md`) admits the whole
-  support window, so the same release installs on every gated version. (Dated
-  evidence: with exact `0.1.7-rc.2` peers, installing on `0.2.0-rc.1` was
-  _rejected_ on 2026-09-29; the range form was verified to install on all three
-  gated versions on 2026-09-30.);
+- the plugin installs. This package declares no `engines.dsh`. The host checks
+  `@deepseek-ai/dsh` and `@deepseek-ai/dsh-*` peer ranges with
+  `includePrerelease`. This plugin's six DSH peers use the
+  [bounded range](compatibility.md) covering the support window. An out-of-range
+  host needs an exact `dsh plugin allow-version` exemption. Cordis and
+  Schemastery peers affect package-manager resolution only.
 - the web UI completes its trust handshake: the printed `?token=` URL is
   single-use (first GET → 303 + session cookie), then the app page answers HTTP
   200 with the cookie;
@@ -454,6 +453,11 @@ Issue and PR numbers refer to the upstream tracker,
 2026-09-29 against `pnpm test`; the dialog-surface entry was replayed on
 2026-10-01 against `bash scripts/host-e2e.sh`; the usage-cursor entry was
 replayed on 2026-10-06 against `pnpm test`.
+
+**Image request limits.** Replaying the old projection against
+`image-request-limit` skips re-encoding when the preferred target exceeds the
+hard cap and sends the original after a host hard-limit failure. The target
+invariant and invalid-limit tests both fail on that implementation.
 
 **Plugin display metadata.** The card and Settings inventory fell back to
 English package metadata in Chinese UI. Re-introduced as: remove the locale

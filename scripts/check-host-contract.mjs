@@ -12,7 +12,7 @@
  * entry, so the check runs before a user ever sees the page.
  *
  * Usage:
- *   node scripts/check-host-contract.mjs --dsh 0.2.0-rc.2
+ *   node scripts/check-host-contract.mjs --dsh 0.3.0-rc.1
  *   node scripts/check-host-contract.mjs --all      # every version in dsh-versions.txt
  *
  * The bundle check reads lib/client.js, so run `pnpm build` first.
@@ -33,6 +33,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clientRegistration, esmNames } from './host-client-surface.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** Loaded by the entry point, so a missing or unreadable manifest exits 2. */
@@ -42,6 +43,7 @@ let HOST_CONTRACT
 function contractPackages() {
   const names = new Set([
     HOST_CONTRACT.moduleTable,
+    HOST_CONTRACT.webApp,
     HOST_CONTRACT.icons.package,
     HOST_CONTRACT.diagnostics.package,
     HOST_CONTRACT.tokens.package,
@@ -59,7 +61,7 @@ class SetupFailure extends Error {}
 /** A host package in the manifest is not published at the checked version. */
 class MissingHostPackage extends Error {}
 
-/** Install the manifest's packages at one DSH version, without their dependencies. */
+/** Install the manifest's packages and the default Web composition. */
 function installHost(version) {
   const dir = join(tmpdir(), 'dsh-host-contract', version)
   const packages = contractPackages()
@@ -70,7 +72,7 @@ function installHost(version) {
     console.log(
       `installing ${packages.length} host packages for DSH ${version} ...`,
     )
-    // Only the published files are read, never executed, so dependencies are skipped.
+    // The Web app brings its registered providers. Never run install scripts.
     try {
       execFileSync(
         'npm',
@@ -132,24 +134,47 @@ function shippedCode(modules, name) {
   return code
 }
 
-/** Names in a package's final `export { … }` statement (rolldown/tsdown output). */
-function namedExports(modules, name) {
-  const entry = join(modules, name, 'lib', 'index.js')
-  const source = readFileSync(entry, 'utf8')
-  const statements = [...source.matchAll(/^export \{([^}]*)\};?$/gm)]
-  if (statements.length === 0)
-    throw new Error(
-      `${name}/lib/index.js has no export { … } statement to read`,
+/** Only immediately loaded rows are available before our factory runs. */
+function clientSurface(modules, table) {
+  const patch = readFileSync(
+    join(modules, HOST_CONTRACT.webApp, 'cordis.patch.yml'),
+    'utf8',
+  )
+  const rows = new Set(
+    [
+      ...patch.matchAll(/^\s*name:\s*['"]?(@deepseek-ai\/[\w-]+)['"]?\s*$/gm),
+    ].map((m) => m[1]),
+  )
+  const exportsByPackage = new Map()
+  const packages = new Set([
+    ...Object.keys(HOST_CONTRACT.exports),
+    HOST_CONTRACT.icons.package,
+  ])
+  if (rows.has(HOST_CONTRACT.reactProvider))
+    packages.add(HOST_CONTRACT.reactProvider)
+  for (const name of packages) {
+    const dir = join(modules, name)
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    if (!pkg.dsh?.client) {
+      exportsByPackage.set(
+        name,
+        esmNames(readFileSync(join(dir, 'lib/index.js'), 'utf8')),
+      )
+      continue
+    }
+    const entry = pkg.exports?.['./client']
+    const path = typeof entry === 'string' ? entry : entry?.default
+    if (!path) throw new Error(`${name} has no readable ./client entry`)
+    const registration = clientRegistration(
+      readFileSync(join(dir, path), 'utf8'),
+      name,
     )
-  const names = new Set()
-  for (const [, list] of statements) {
-    for (const item of list.split(',')) {
-      const part = item.trim()
-      if (part === '') continue
-      names.add(part.split(/\s+as\s+/).at(-1))
+    exportsByPackage.set(name, registration.names)
+    if (rows.has(name) && pkg.dsh.client.immediately === true) {
+      for (const key of registration.modules) table.add(key)
     }
   }
-  return names
+  return exportsByPackage
 }
 
 /** Keys of the shell's static module table: `staticModules:<fn>()` returning an object literal. */
@@ -157,8 +182,10 @@ function staticModuleKeys(code) {
   const call = /staticModules:([A-Za-z_$][\w$]*)\(\)/.exec(code)
   if (call === null)
     throw new Error('dsh-web-frontend has no staticModules:<fn>() call')
+  // Older shells return the table directly; newer ones wrap the same
+  // object literal in `Object.values( … )`. Both carry the same keys.
   const body = new RegExp(
-    `function ${call[1].replace(/\$/g, '\\$')}\\(\\)\\{return\\{([^}]*)\\}`,
+    `function ${call[1].replace(/\$/g, '\\$')}\\(\\)\\s*\\{\\s*return\\s*(?:Object\\.values\\(\\s*)?\\{([^}]*)\\}`,
   ).exec(code)
   if (body === null)
     throw new Error(`dsh-web-frontend: cannot read the body of ${call[1]}()`)
@@ -182,7 +209,7 @@ function bundleRequires() {
     throw new SetupFailure('lib/client.js is missing; run `pnpm build` first')
   const code = readFileSync(bundle, 'utf8')
   const patterns = [
-    /\b(?:require|import)\(\s*(['"`])([^'"`]+)\1\s*\)/g,
+    /\b(?:require(?:\.async)?|import)\(\s*(['"`])([^'"`]+)\1\s*\)/g,
     /\b(?:import|export)\s[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1/g,
     /\bimport\s*(['"])([^'"]+)\1/g,
   ]
@@ -226,14 +253,16 @@ function checkVersion(version) {
     return code.get(name)
   }
 
+  const table = staticModuleKeys(codeOf(HOST_CONTRACT.moduleTable))
+  const clientExports = clientSurface(modules, table)
   for (const [name, wanted] of Object.entries(HOST_CONTRACT.exports)) {
-    const exported = namedExports(modules, name)
+    const exported = clientExports.get(name)
     for (const symbol of wanted) {
       expect(exported.has(symbol), `export ${name}.${symbol}`, 'not exported')
     }
   }
 
-  const primitives = namedExports(modules, HOST_CONTRACT.icons.package)
+  const primitives = clientExports.get(HOST_CONTRACT.icons.package)
   for (const icon of HOST_CONTRACT.icons.names) {
     expect(
       primitives.has(`Icon${icon}Regular`) || primitives.has(`Icon${icon}16`),
@@ -307,12 +336,11 @@ function checkVersion(version) {
     `${HOST_CONTRACT.tokens.package} does not define ${undefinedTokens.join(', ')}; those styles fall back to nothing`,
   )
 
-  const table = staticModuleKeys(codeOf(HOST_CONTRACT.moduleTable))
   for (const specifier of bundleRequires()) {
     expect(
       table.has(specifier),
       `bundle require ${specifier}`,
-      `lib/client.js requires it but the shell's module table only serves ${[...table].join(', ')}`,
+      `lib/client.js requires it but the shell and default Web providers only register ${[...table].join(', ')}`,
     )
   }
 
