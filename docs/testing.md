@@ -47,10 +47,10 @@ Repository checks run once in CI, without a DSH version or dependencies:
   `--dir <path>` selects a fixture repository root; exit 0 means clean, 1 a
   finding, and 2 that the check could not run.
 - `node scripts/check-markdown-tables.mjs`: every Markdown table row is at most
-  120 characters. Prose stays at 80; a table row cannot wrap, and Prettier pads
-  a column out to its widest cell. Fenced code is not a table. The upstream
-  README snapshots are not checked. Exit 0 means clean, 1 a finding, and 2 that
-  the check could not run.
+  120 characters. Prose keeps its existing line breaks; a table row cannot
+  wrap, and Prettier pads a column out to its widest cell. Fenced code is not a
+  table. The upstream README snapshots are not checked. Exit 0 means clean, 1 a
+  finding, and 2 that the check could not run.
 - `node scripts/check-pr-template.mjs`: on a pull request, checks the title
   against the topic convention in CONTRIBUTING.md and the body against
   `.github/PULL_REQUEST_TEMPLATE.md` (section names and order, verification

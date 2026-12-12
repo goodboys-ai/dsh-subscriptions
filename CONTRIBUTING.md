@@ -23,15 +23,13 @@ same line. A paragraph in the description is one line.
 event that is not a pull request skips the title and body checks after the
 template file parses. Exit 1 is a finding; exit 2 means the check did not run.
 
-Repository markdown (`docs/`, `README.md`, this file, `.agents/notes/`) is
-wrapped at 80 columns by Prettier: it is read in an editor and reviewed as a
-diff, and GitHub renders those files with soft line breaks, so the wrap does not
-show on the page. Only prose written for a surface GitHub renders as a
+Repository markdown (`docs/`, `README.md`, this file, `.agents/notes/`) uses
+`proseWrap: preserve`: Prettier keeps existing prose line breaks instead of
+wrapping or joining paragraphs. Prose written for a surface GitHub renders as a
 standalone body — PR descriptions and issue/PR comments — is written one line
 per paragraph, because there a single newline inside a paragraph is a hard line
-break, so a wrapped body shows as sentences broken mid-line. A Markdown table
-row is at most 120 characters; `node scripts/check-markdown-tables.mjs` checks
-that in `repo-checks`.
+break. A Markdown table row is at most 120 characters;
+`node scripts/check-markdown-tables.mjs` checks that in `repo-checks`.
 
 JavaScript, TypeScript, and Markdown are formatted with Prettier
 (`pnpm format`). JavaScript and TypeScript are linted with ESLint (`pnpm lint`).

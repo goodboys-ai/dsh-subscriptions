@@ -2,10 +2,10 @@
 /**
  * check-markdown-tables.mjs — cap a Markdown table row at 120 characters.
  *
- * Prose wraps at 80. A table row cannot wrap, and Prettier pads every cell
- * out to the widest cell in its column, so the 80-column check skips tables.
- * 120 is wide enough for a command table and still one screen line. The
- * upstream README snapshots are imported sources and are not checked.
+ * Prose keeps its existing line breaks. A table row cannot wrap, and Prettier
+ * pads every cell out to the widest cell in its column, so the 80-column check
+ * skips tables. 120 is wide enough for a command table and still one screen
+ * line. The upstream README snapshots are imported sources and are not checked.
  *
  * A row is counted only inside a GitHub-flavored pipe table: a header row,
  * a delimiter row, and the body rows that follow. Fenced code is not a table.

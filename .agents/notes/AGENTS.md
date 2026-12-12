@@ -77,8 +77,9 @@ decision history out of standing docs and link to its note.
 
 ## Lint
 
-Prettier wraps prose at 80 columns (`pnpm format`). Archived notes stay frozen
-and are excluded, as are the upstream README snapshots. Run
+Prettier preserves existing prose line breaks (`pnpm format`) instead of
+wrapping paragraphs. Archived notes stay frozen and are excluded, as are the
+upstream README snapshots. Run
 `npx --yes markdownlint-cli2@0.22.0` from the repository root; CI runs the same
 pinned Markdown linter. The root `.markdownlint-cli2.jsonc` enables only MD013,
 and checks Agent Notes and `CHANGELOG.md`; it does not check the other

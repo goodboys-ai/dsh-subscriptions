@@ -10,11 +10,10 @@ spans across lines.
 
 ## Decision
 
-Prettier formats JavaScript, TypeScript, and Markdown at 80 columns, without
-semicolons, with single quotes. Markdown prose uses `proseWrap: always`, so a
-code span stays intact instead of breaking at the column. The root `proseWrap`
-stays `preserve`: applying `always` to YAML folded a workflow command mid-line.
-ESLint uses its recommended rules, typescript-eslint recommended,
+Prettier formats JavaScript and TypeScript at 80 columns, without semicolons,
+with single quotes. [Markdown prose preservation](2026-12-12-markdown-prose-preservation.md)
+governs Markdown line breaks. ESLint uses its recommended rules,
+typescript-eslint recommended,
 `react-hooks/rules-of-hooks`, and `react-hooks/exhaustive-deps`. `pnpm lint`
 fails on warnings. Generated `lib/` and `lib-test/`, and `vendor/`, are
 excluded. Test files may use `any` because the doubles poke React internals and
@@ -62,8 +61,7 @@ already uses. `rules-of-hooks` and `exhaustive-deps` are the stable pair.
 
 ## Consequences
 
-The first adoption reformats the existing sources, including repository
-Markdown. A later edit that Prettier or ESLint rejects fails the lint job and
-the pre-commit hook. Dependency installs do not gain a hook. Markdown outside
-Agent Notes and `CHANGELOG.md` is formatted, and only those two stay under the
-markdownlint line-length check.
+The first adoption reformatted the existing sources. A later edit that Prettier
+or ESLint rejects fails the lint job and the pre-commit hook. Dependency
+installs do not gain a hook. Markdown outside Agent Notes and `CHANGELOG.md` is
+formatted, and only those two stay under the markdownlint line-length check.

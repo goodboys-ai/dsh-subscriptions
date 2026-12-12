@@ -211,8 +211,8 @@ function checkCompatibilityDoc(window, expectedRange) {
 /**
  * The two sentences that name the plugin version rather than the DSH window.
  * Both are matched by their shape so a reworded sentence reports "the check did
- * not run" instead of passing. Line breaks are collapsed first: Prettier wraps
- * the paragraph, and the shape is the sentence, not which source line it uses.
+ * not run" instead of passing. Line breaks are collapsed first so the check
+ * matches the sentence shape regardless of how the paragraph is wrapped.
  * @returns {{ label: string, version: string }[]}
  */
 function readStatedPluginVersions() {
