@@ -386,13 +386,15 @@ the key has model, account, or budget restrictions, Magpie must also allow it to
 see quotas. URLs with embedded credentials, query strings, or fragments are
 rejected, and redirects are not followed.
 
-The plugin always registers **Magpie** as a native DSH web-search provider;
-select it in **Settings → Web search and fetch**. No `magpie.web` switch,
-availability probe, or additional enablement config is required. Selecting
-Magpie attempts the configured gateway directly and reports any connection
-failure at search time. Remote gateways remain configuration-gated. If a profile
-leaves `searchProvider` unset while multiple providers are available, DSH
-reports `WEB_PROVIDER_AMBIGUOUS`; select Magpie or another provider explicitly.
+Set `magpie.web: true` in the plugin config to offer **Magpie** as a native DSH
+web-search and page-fetch provider, then select it in **Settings → Web search
+and fetch**. Without that opt-in the providers stay registered but report
+unavailable, so DSH keeps selecting whatever provider the profile already used.
+Selecting Magpie attempts the configured gateway directly and reports any
+connection failure at search time; remote gateways remain configuration-gated.
+Once enabled, a profile that leaves `searchProvider` unset while several
+providers are available must choose one explicitly because DSH reports
+`WEB_PROVIDER_AMBIGUOUS`.
 
 The provider calls Magpie's `/mcp/magpie/web-search` endpoint and leaves
 upstream search routing and vendor credentials to Magpie. It uses the same base

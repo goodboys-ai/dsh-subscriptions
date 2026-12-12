@@ -31,12 +31,14 @@ function provider(
   options: {
     apiKey?: () => Promise<string | undefined>
     baseURL?: string
+    enabled?: () => boolean
     requestTimeoutMs?: number
   } = {},
 ): MagpieWebSearchProvider {
   return new MagpieWebSearchProvider({
     apiKey: options.apiKey ?? (async () => undefined),
     baseURL: options.baseURL ?? DEFAULT_MAGPIE_BASE_URL,
+    enabled: options.enabled ?? (() => true),
     fetchFn,
     ...(options.requestTimeoutMs === undefined
       ? {}
@@ -98,10 +100,12 @@ test('DSH WebRuntime can pin Magpie and cap its native search citations', async 
   await ctx.fiber.dispose()
 })
 
-test('unconfigured multi-provider selection is intentionally ambiguous', async () => {
+test('a disabled Magpie stays out of the host selection entirely', async () => {
   const ctx = new Context()
   await ctx.plugin(WebRuntime, {})
-  ctx.web.registerSearchProvider(provider(async () => mcpResponse()))
+  ctx.web.registerSearchProvider(
+    provider(async () => mcpResponse(), { enabled: () => false }),
+  )
   ctx.web.registerSearchProvider({
     id: 'another-search',
     available: () => true,
@@ -111,6 +115,7 @@ test('unconfigured multi-provider selection is intentionally ambiguous', async (
     new MagpieWebFetchProvider({
       apiKey: async () => undefined,
       baseURL: DEFAULT_MAGPIE_BASE_URL,
+      enabled: () => false,
       fetchFn: async () => mcpResponse(),
     }),
   )
@@ -124,8 +129,58 @@ test('unconfigured multi-provider selection is intentionally ambiguous', async (
       truncated: false,
     }),
   })
-  // Always-on registration is deliberate: an unset provider plus multiple
-  // available backends requires an explicit choice, not a hidden Magpie fallback.
+  // The opt-in gate is what keeps an unconfigured profile unchanged: the host
+  // still sees exactly one usable provider and selects it.
+  const searched = await ctx.web.search({ query: 'q' })
+  assert.deepEqual(searched.sources, [])
+  const fetched = await ctx.web.fetch({ url: 'https://example.com' })
+  assert.equal(fetched.statusCode, 200)
+  await ctx.fiber.dispose()
+})
+
+test('a disabled Magpie reports unavailable and never becomes ready', async () => {
+  const search = provider(async () => mcpResponse(), { enabled: () => false })
+  const fetchProvider = new MagpieWebFetchProvider({
+    apiKey: async () => undefined,
+    baseURL: DEFAULT_MAGPIE_BASE_URL,
+    enabled: () => false,
+    fetchFn: async () => mcpResponse(),
+  })
+  assert.equal(search.available(), false)
+  assert.equal(await search.ready(), false)
+  assert.equal(fetchProvider.available(), false)
+  assert.equal(await fetchProvider.ready(), false)
+})
+
+test('enabled Magpie alongside another provider is intentionally ambiguous', async () => {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, {})
+  ctx.web.registerSearchProvider(provider(async () => mcpResponse()))
+  ctx.web.registerSearchProvider({
+    id: 'another-search',
+    available: () => true,
+    search: async () => ({ sources: [], truncated: false }),
+  })
+  ctx.web.registerFetchProvider(
+    new MagpieWebFetchProvider({
+      apiKey: async () => undefined,
+      baseURL: DEFAULT_MAGPIE_BASE_URL,
+      enabled: () => true,
+      fetchFn: async () => mcpResponse(),
+    }),
+  )
+  ctx.web.registerFetchProvider({
+    id: 'another-fetch',
+    available: () => true,
+    fetch: async () => ({
+      url: 'https://example.com',
+      statusCode: 200,
+      body: { kind: 'text', content: '' },
+      truncated: false,
+    }),
+  })
+  // Opting in is deliberate: an unset provider plus multiple available backends
+  // requires an explicit choice, not a hidden Magpie fallback.
   await assert.rejects(ctx.web.search({ query: 'q' }), (error: unknown) => {
     assert.equal((error as { code?: string }).code, 'WEB_PROVIDER_AMBIGUOUS')
     return true

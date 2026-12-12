@@ -1,6 +1,6 @@
 # Agent Note: Route native DSH search through Magpie
 
-Status: implemented
+Status: archived — superseded by [2026-12-12 Magpie web opt-in](../../implemented/provider/2026-12-12-magpie-web-opt-in.md)
 
 ## Problem
 

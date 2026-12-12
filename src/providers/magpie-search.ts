@@ -37,6 +37,12 @@ export interface MagpieWebSearchOptions {
   apiKey: () => Promise<string | undefined>
   /** Magpie's OpenAI-compatible base URL, read per call for live config changes. */
   baseURL: string | (() => string)
+  /**
+   * Explicit opt-in, read on every call. False keeps Magpie out of the host's
+   * provider selection, so a profile that never enabled it cannot change which
+   * provider serves native `web_search` / `web_fetch`.
+   */
+  enabled: () => boolean
   fetchFn?: typeof fetch
   requestTimeoutMs?: number
 }
@@ -314,6 +320,7 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
   constructor(private readonly options: MagpieWebSearchOptions) {}
 
   available(): boolean {
+    if (!this.options.enabled()) return false
     try {
       normalizedSearchBase(this.options)
       return true
@@ -323,6 +330,7 @@ export class MagpieWebSearchProvider implements WebSearchProvider {
   }
 
   async ready(): Promise<boolean> {
+    if (!this.options.enabled()) return false
     try {
       const base = normalizedSearchBase(this.options)
       if (!magpieRequiresCredential(base)) return this.available()
@@ -515,6 +523,7 @@ export class MagpieWebFetchProvider implements WebFetchProvider {
   constructor(private readonly options: MagpieWebSearchOptions) {}
 
   available(): boolean {
+    if (!this.options.enabled()) return false
     try {
       normalizedSearchBase(this.options)
       return true
@@ -524,6 +533,7 @@ export class MagpieWebFetchProvider implements WebFetchProvider {
   }
 
   async ready(): Promise<boolean> {
+    if (!this.options.enabled()) return false
     try {
       const base = normalizedSearchBase(this.options)
       if (!magpieRequiresCredential(base)) return this.available()

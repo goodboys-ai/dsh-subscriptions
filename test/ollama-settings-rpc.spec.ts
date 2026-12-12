@@ -115,7 +115,7 @@ interface Candidate {
 async function mount(
   options: {
     ollamaModels?: { id: string; name?: string }[]
-    magpie?: { baseURL?: string; apiKeyRef?: string }
+    magpie?: { baseURL?: string; apiKeyRef?: string; web?: boolean }
   } = {},
 ): Promise<{ handler: FakeConnectionHandler; fake: FakeLlm; web: FakeWeb }> {
   process.env.DSH_HOME = HOME
@@ -490,7 +490,7 @@ test('saving the reference and base URL moves usage to the same target', async (
   }
 })
 
-test('Magpie native web search always registers and uses its live config', async () => {
+test('Magpie native web search stays unavailable until magpie.web opts in', async () => {
   const local = await mount()
   const localProvider = local.web.search.find(
     (provider) => provider.id === 'magpie',
@@ -498,13 +498,14 @@ test('Magpie native web search always registers and uses its live config', async
   assert.ok(localProvider !== undefined)
   assert.equal(
     localProvider.available(),
-    true,
-    'local gateway needs no enablement switch',
+    false,
+    'an unconfigured profile keeps Magpie out of the host selection',
   )
   const enabled = await mount({
     magpie: {
       baseURL: 'https://magpie.fixture.invalid/proxy/v1',
       apiKeyRef: 'CUSTOM_MAGPIE_KEY',
+      web: true,
     },
   })
   const magpie = enabled.web.search.find((provider) => provider.id === 'magpie')

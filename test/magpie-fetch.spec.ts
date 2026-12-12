@@ -28,10 +28,14 @@ function mcpResponse(text = pageText): Response {
   })
 }
 
-function provider(fetchFn: typeof fetch): MagpieWebFetchProvider {
+function provider(
+  fetchFn: typeof fetch,
+  enabled: () => boolean = () => true,
+): MagpieWebFetchProvider {
   return new MagpieWebFetchProvider({
     apiKey: async () => undefined,
     baseURL: DEFAULT_MAGPIE_BASE_URL,
+    enabled,
     fetchFn,
   })
 }

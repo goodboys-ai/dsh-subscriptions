@@ -7,12 +7,14 @@
   text-credit, observation, and elapsed-window details preserved. Refreshes,
   stale states, and account disclosures use the same shared reply without
   exposing vendor credentials.
-- **Magpie supplies native web search and page fetch.** DSH can route
-  `web_search` and `web_fetch` through Magpie's MCP endpoint, with citations,
-  Markdown pages, and long-page truncation state. Registration is always on;
-  profiles that leave provider selection unset while multiple providers are
-  available must choose one explicitly because DSH reports
-  `WEB_PROVIDER_AMBIGUOUS`.
+- **Magpie can supply native web search and page fetch, behind an opt-in.** Set
+  `magpie.web: true` to let DSH route `web_search` and `web_fetch` through
+  Magpie's MCP endpoint, with citations, Markdown pages, and long-page
+  truncation state. Without that opt-in the providers stay registered but report
+  unavailable, so a profile that never enabled Magpie keeps the host's existing
+  provider selection. Once enabled, a profile that leaves provider selection
+  unset while several providers are available must choose one explicitly because
+  DSH reports `WEB_PROVIDER_AMBIGUOUS`.
 - **Gateway handling is hardened.** Non-loopback gateways require HTTPS and a
   key with the required permissions, redirects are refused, credentials and
   upstream error text are redacted, and display labels and credit text reject
