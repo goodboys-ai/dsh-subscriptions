@@ -12,6 +12,8 @@ Markdown uses the root `proseWrap: never` setting; the Markdown override that fo
 
 The former markdownlint 80-column check is disabled because it conflicts with single-line paragraphs. Table rows remain capped at 120 characters.
 
+CI runs `node scripts/check-markdown-prose.mjs` after `pnpm format:check`. It resolves the effective configuration and requires a wrapped fixture to become one line, so changing the policy back to `preserve` cannot pass silently.
+
 ## Alternatives considered
 
 **Keep `proseWrap: always` or `preserve`.** Uniform or preserved wrapping is useful for some repositories, but the maintainer explicitly wants existing paragraphs unwrapped.

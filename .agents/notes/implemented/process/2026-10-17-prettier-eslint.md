@@ -12,7 +12,7 @@ Prettier formats JavaScript and TypeScript at 80 columns, without semicolons, wi
 
 Archived notes stay out of Prettier: their bodies are frozen. The upstream README snapshots stay out too. The Markdown unwrapping decision linked above removed the conflicting markdownlint 80-column check. A table row is at most 120 characters (`node scripts/check-markdown-tables.mjs`). The upstream README snapshots are excluded from the table check as well.
 
-`pnpm install` points git hooks at `.husky` only when this checkout is the git root and husky is installed. A missing husky binary, `HUSKY=0`, an install under `node_modules`, or a tree without `.git` skips that step and still builds the client bundle. The pre-commit hook runs Prettier on the staged files and ESLint with `--no-warn-ignored`, so a staged file under `vendor/` does not fail the hook. CI runs `pnpm format:check` and `pnpm lint` once, in a job that does not depend on a DSH version.
+`pnpm install` points git hooks at `.husky` only when this checkout is the git root and husky is installed. A missing husky binary, `HUSKY=0`, an install under `node_modules`, or a tree without `.git` skips that step and still builds the client bundle. The pre-commit hook runs Prettier on the staged files and ESLint with `--no-warn-ignored`, so a staged file under `vendor/` does not fail the hook. CI runs `pnpm format:check`, `node scripts/check-markdown-prose.mjs`, and `pnpm lint` once, in a job that does not depend on a DSH version.
 
 ## Alternatives considered
 

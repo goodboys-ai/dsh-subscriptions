@@ -8,7 +8,7 @@ The title starts with a topic and a colon: `fix: ...` or `fix(scope): ...`. The 
 
 Repository markdown (`docs/`, `README.md`, this file, `.agents/notes/`) uses `proseWrap: never`: Prettier unwraps paragraphs onto single lines. Prose written for a surface GitHub renders as a standalone body — PR descriptions and issue/PR comments — is likewise written one line per paragraph, because there a single newline inside a paragraph is a hard line break. A Markdown table row is at most 120 characters; `node scripts/check-markdown-tables.mjs` checks that in `repo-checks`.
 
-JavaScript, TypeScript, and Markdown are formatted with Prettier (`pnpm format`). JavaScript and TypeScript are linted with ESLint (`pnpm lint`). `pnpm install` installs a pre-commit hook that runs both on the staged files when this checkout is the git root; a dependency install skips the hook. Archived notes and the upstream README snapshots are not formatted. The former 80-column markdownlint check is disabled so it does not conflict with unwrapped prose.
+JavaScript, TypeScript, and Markdown are formatted with Prettier (`pnpm format`). JavaScript and TypeScript are linted with ESLint (`pnpm lint`). `node scripts/check-markdown-prose.mjs` enforces the effective `never` configuration and its unwrapping behavior in CI. `pnpm install` installs a pre-commit hook that runs both on the staged files when this checkout is the git root; a dependency install skips the hook. Archived notes and the upstream README snapshots are not formatted. The former 80-column markdownlint check is disabled so it does not conflict with unwrapped prose.
 
 ## Set up and check a change
 
