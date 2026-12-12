@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.0 — 2026-12-12
+
+- **DSH 0.3.0-rc.1 support.** The gated window is now `0.1.7-rc.2`,
+  `0.2.2-rc.5`, and `0.3.0-rc.1`; `0.2.0-rc.2` and `0.2.1-rc.5` leave it under
+  the sliding-window rule, so this release drops DSH support and uses a minor
+  version. Peers move to `>=0.1.7-rc.2 <0.4.0-0`, with `cordis` and
+  `schemastery` spanning both majors the window ships.
+- **Image request projections carry the newer host fields.** Every projection
+  now also sends `maxImageBytes` and `imageTargetBytes`; DSH 0.2.3+ rejects a
+  projection without them, and older hosts keep reading `maxBytes`.
+- **The host contract check reads the newer client surface.** Client packages
+  that serve their exports from a `lib/client.js` shim are read there, and a
+  shell that resolves modules through its loader no longer fails the
+  bundle-require entries. Every version in the window passes all 21 entries.
+- **CI pins the whole build graph per matrix leg.** `cordis` and `schemastery`
+  follow the DSH version's own requirement, so a leg builds against the majors
+  its host ships.
+
 ## v0.4.0 — 2026-12-10
 
 - **Magpie allowance reporting joins Settings and the status bar.** Gateway

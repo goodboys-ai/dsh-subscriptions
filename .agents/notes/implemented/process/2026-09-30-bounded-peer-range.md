@@ -31,11 +31,14 @@ the gap".
 
 The six `@deepseek-ai/dsh-*` peerDependencies are declared as a **bounded
 interval**: `>=<window floor> <(newest gated minor line + 1).0-0`, currently
-`>=0.1.7-rc.2 <0.3.0-0`. The floor moves with the window floor; the ceiling
-slides when a new minor line passes the gate (after `0.3.0-rc.1` gates, the
-ceiling becomes `<0.4.0-0`). The ceiling must carry the `-0` suffix: under
-`includePrerelease` semantics, `<0.3.0` admits `0.3.0-rc.1`, while `<0.3.0-0`
-blocks the entire `0.3.0` line (verified against the `semver` package directly).
+`>=0.1.7-rc.2 <0.4.0-0`. The floor moves with the window floor; the ceiling
+slides when a new minor line passes the gate — `0.3.0-rc.1` gating moved it to
+`<0.4.0-0`. The ceiling must carry the `-0` suffix: under `includePrerelease`
+semantics, `<0.4.0` admits `0.4.0-rc.1`, while `<0.4.0-0` blocks the entire
+`0.4.0` line (verified against the `semver` package directly). The `cordis` and
+`schemastery` peers span the majors the window's hosts ship (`~4.0.4 || ~4.2.0`
+and `~3.18.4 || ~3.20.0`); they affect package-manager resolution, not the
+host's load-time check.
 
 The technical premise is verified, not assumed. The DSH 0.2.0-rc.2 plugin
 manager evaluates `@deepseek-ai/dsh-*` peers with

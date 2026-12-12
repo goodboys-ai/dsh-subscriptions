@@ -1,6 +1,6 @@
 {
   "name": "dsh-subscriptions",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Unified subscription providers and usage dashboard for DeepSeek Harness",
   "icon": "./icon.svg",
   "license": "MIT",
@@ -74,14 +74,14 @@
     "lint:fix": "eslint . --fix --max-warnings 0"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.4",
-    "@deepseek-ai/dsh-attachment": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-credentials": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-home-paths": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-llm": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-web": ">=0.1.7-rc.2 <0.3.0-0",
-    "@deepseek-ai/schemastery": "~3.18.4"
+    "@deepseek-ai/cordis": "~4.0.4 || ~4.2.0",
+    "@deepseek-ai/dsh-attachment": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-credentials": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-home-paths": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-web": ">=0.1.7-rc.2 <0.4.0-0",
+    "@deepseek-ai/schemastery": "~3.18.4 || ~3.20.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.4",

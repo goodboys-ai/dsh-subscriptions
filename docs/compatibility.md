@@ -11,23 +11,23 @@ prerelease (`-alpha`, `-rc`) and breaking changes are routine. This plugin
 supports a **sliding window of gated DSH releases**: the newest fully gated RC
 of each of the latest three minor lines, plus — in the newest minor line only —
 its immediately preceding gated RC as a transition entry, at most four versions.
-Only two minor lines exist so far (`0.1.x`, `0.2.x`); with the transition entry,
-the window currently holds four versions. A version enters the window only after
-the full gate passes on it; when a newer gated RC arrives, older RCs of that
-minor line drop until at most two remain; when a fourth minor line arrives, the
-oldest minor line drops. `dsh-versions.txt` at the repo root is the single
-source of truth for the window; the CI matrix and the table below derive from
-it.
+Three minor lines exist now (`0.1.x`, `0.2.x`, `0.3.x`); the newest line has no
+transition entry yet, so the window holds three versions. A version enters the
+window only after the full gate passes on it; when a newer gated RC arrives,
+older RCs of that minor line drop until at most two remain; when a fourth minor
+line arrives, the oldest minor line drops. `dsh-versions.txt` at the repo root
+is the single source of truth for the window; the CI matrix and the table below
+derive from it.
 
 One release covers the whole window, and the install gate is wider than the
 window by design: the six `@deepseek-ai/dsh-*` `peerDependencies` are **one
-bounded range** (currently `>=0.1.7-rc.2 <0.3.0-0`) whose lower bound is the
+bounded range** (currently `>=0.1.7-rc.2 <0.4.0-0`) whose lower bound is the
 window floor and whose upper bound excludes the minor line after the newest
 gated one. DSH's plugin manager enforces peers at install time with
 `includePrerelease` semver, so the range admits every RC of the gated minor
 lines, including RCs the gate has not run yet; the `-0` suffix on the upper
-bound is load-bearing, because `<0.3.0` would admit `0.3.0-rc.1` while
-`<0.3.0-0` excludes the whole next minor line. Installs on ungated versions
+bound is load-bearing, because `<0.4.0` would admit `0.4.0-rc.1` while
+`<0.4.0-0` excludes the whole next minor line. Installs on ungated versions
 inside the range succeed but are unsupported (see below); versions outside the
 range are rejected at install unless the user grants an exact
 `dsh plugin allow-version` exemption. When the window adds a version, add its
@@ -99,19 +99,18 @@ That exemption is an at-your-own-risk escape hatch, not support.
 
 ## Compatibility table
 
-The source targets `0.4.0`, with peers `>=0.1.7-rc.2 <0.3.0-0`. Gate results
+The source targets `0.5.0`, with peers `>=0.1.7-rc.2 <0.4.0-0`. Gate results
 below were first recorded locally on 2026-09-30 and confirmed by main CI on
 2026-10-02; the `0.2.1-rc.5` and `0.2.2-rc.5` rows were recorded locally on
-2026-10-31 and 2026-11-19, respectively. The CI matrix runs identical gates on
-pull requests and on pushes to main. A cell becomes ✅ only from a green gate
-run, never from "it should work".
+2026-10-31 and 2026-11-19, and the `0.3.0-rc.1` row on 2026-12-12. The CI matrix
+runs identical gates on pull requests and on pushes to main. A cell becomes ✅
+only from a green gate run, never from "it should work".
 
 | DSH          | build | tests | host exports | host contract | boot smoke | host E2E |
 | ------------ | ----- | ----- | ------------ | ------------- | ---------- | -------- |
 | `0.1.7-rc.2` | ✅    | ✅    | ✅           | ✅            | ✅         | ✅       |
-| `0.2.0-rc.2` | ✅    | ✅    | ✅           | ✅            | ✅         | ✅       |
-| `0.2.1-rc.5` | ✅    | ✅    | ✅           | ✅            | ✅         | ✅       |
 | `0.2.2-rc.5` | ✅    | ✅    | ✅           | ✅            | ✅         | ✅       |
+| `0.3.0-rc.1` | ✅    | ✅    | ✅           | ✅            | ✅         | ✅       |
 
 The boot smoke and host E2E installed the packed tarball (no `node_modules`).
 The host E2E used the host's default workspace on every version, without the
@@ -125,10 +124,10 @@ keeps the old window, and a minor for a new provider, a breaking setting, or
 dropped DSH support. Removing a provider is also a breaking change and uses a
 minor. A peer-range move still requires a new plugin version and tag; it does
 not create one plugin release line per DSH minor. The current source version
-`0.4.0` supports a four-version window (`0.1.7-rc.2`, `0.2.0-rc.2`,
-`0.2.1-rc.5`, and `0.2.2-rc.5`), so its minor version cannot identify one DSH
-minor. The peer range and CI matrix state host compatibility; plugin patches can
-ship between DSH releases.
+`0.5.0` supports a three-version window (`0.1.7-rc.2`, `0.2.2-rc.5`, and
+`0.3.0-rc.1`), so its minor version cannot identify one DSH minor. The peer
+range and CI matrix state host compatibility; plugin patches can ship between
+DSH releases.
 
 Every release tag matches `package.json` (`v0.1.0` for version `0.1.0`). Once
 that tag is published, users can pin with it. The `v0.1.0` release predates the

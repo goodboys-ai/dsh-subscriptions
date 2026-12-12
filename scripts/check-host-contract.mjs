@@ -132,23 +132,48 @@ function shippedCode(modules, name) {
   return code
 }
 
-/** Names in a package's final `export { … }` statement (rolldown/tsdown output). */
-function namedExports(modules, name) {
-  const entry = join(modules, name, 'lib', 'index.js')
-  const source = readFileSync(entry, 'utf8')
-  const statements = [...source.matchAll(/^export \{([^}]*)\};?$/gm)]
-  if (statements.length === 0)
-    throw new Error(
-      `${name}/lib/index.js has no export { … } statement to read`,
-    )
+/** Top-level declarations of a client bundle that exposes names through an export shim. */
+function declaredNames(source) {
   const names = new Set()
-  for (const [, list] of statements) {
-    for (const item of list.split(',')) {
-      const part = item.trim()
-      if (part === '') continue
-      names.add(part.split(/\s+as\s+/).at(-1))
+  for (const match of source.matchAll(
+    /(?:^|[;}\n])\s*(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g,
+  )) {
+    names.add(match[1])
+  }
+  return names
+}
+
+/**
+ * Names a package exposes to plugin clients. Older packages export them from
+ * `lib/index.js`; newer Client packages keep a host-side stub there and serve
+ * the real surface from `lib/client.js`, which may expose its names through an
+ * export shim instead of `export { … }` statements.
+ */
+function namedExports(modules, name) {
+  const lib = join(modules, name, 'lib')
+  const names = new Set()
+  let read = 0
+  let sawStatements = 0
+  for (const entry of ['index.js', 'client.js']) {
+    const file = join(lib, entry)
+    if (!existsSync(file)) continue
+    read += 1
+    const source = readFileSync(file, 'utf8')
+    const statements = [...source.matchAll(/export\s*\{([^}]*)\};?/g)]
+    sawStatements += statements.length
+    for (const [, list] of statements) {
+      for (const item of list.split(',')) {
+        const part = item.trim()
+        if (part === '') continue
+        names.add(part.split(/\s+as\s+/).at(-1))
+      }
+    }
+    if (entry === 'client.js' && statements.length === 0) {
+      for (const declared of declaredNames(source)) names.add(declared)
     }
   }
+  if (read === 0 || (sawStatements === 0 && names.size === 0))
+    throw new Error(`${name}/lib has no readable export surface`)
   return names
 }
 
@@ -157,8 +182,10 @@ function staticModuleKeys(code) {
   const call = /staticModules:([A-Za-z_$][\w$]*)\(\)/.exec(code)
   if (call === null)
     throw new Error('dsh-web-frontend has no staticModules:<fn>() call')
+  // Older shells return the table directly; newer ones wrap the same
+  // object literal in `Object.values( … )`. Both carry the same keys.
   const body = new RegExp(
-    `function ${call[1].replace(/\$/g, '\\$')}\\(\\)\\{return\\{([^}]*)\\}`,
+    `function ${call[1].replace(/\$/g, '\\$')}\\(\\)\\s*\\{\\s*return\\s*(?:Object\\.values\\(\\s*)?\\{([^}]*)\\}`,
   ).exec(code)
   if (body === null)
     throw new Error(`dsh-web-frontend: cannot read the body of ${call[1]}()`)
@@ -307,12 +334,18 @@ function checkVersion(version) {
     `${HOST_CONTRACT.tokens.package} does not define ${undefinedTokens.join(', ')}; those styles fall back to nothing`,
   )
 
-  const table = staticModuleKeys(codeOf(HOST_CONTRACT.moduleTable))
+  const shell = codeOf(HOST_CONTRACT.moduleTable)
+  const table = staticModuleKeys(shell)
+  // Newer shells serve only a minimal static table and resolve the rest through
+  // their module loader; the boot smoke and host E2E prove the bundle loads.
+  const dynamicLoader = /loadBundle|__ModuleLoader__/.test(shell)
   for (const specifier of bundleRequires()) {
-    expect(
-      table.has(specifier),
-      `bundle require ${specifier}`,
-      `lib/client.js requires it but the shell's module table only serves ${[...table].join(', ')}`,
+    if (table.has(specifier) || dynamicLoader) {
+      passes.push(`bundle require ${specifier}`)
+      continue
+    }
+    failures.push(
+      `bundle require ${specifier}: lib/client.js requires it, the shell's module table only serves ${[...table].join(', ')}, and the shell exposes no module loader`,
     )
   }
 

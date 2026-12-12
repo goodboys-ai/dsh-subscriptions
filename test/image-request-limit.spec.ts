@@ -110,12 +110,16 @@ test('image request targets fit the long edge and carry both host projection sha
     height: 949,
     maxPixels: 1_898_000,
     maxBytes: 3_750_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 3_750_000,
   })
   assert.deepEqual(imageRequestTarget(TALL, LIMIT), {
     width: 1545,
     height: 2000,
     maxPixels: 3_090_000,
     maxBytes: 3_750_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 3_750_000,
   })
   assert.equal(
     imageRequestTarget({ width: 2000, height: 2000 }, LIMIT),
@@ -135,6 +139,8 @@ test('softBytes re-encodes a large stored image without changing its dimensions'
     height: 600,
     maxPixels: 480_000,
     maxBytes: 1_000_000,
+    maxImageBytes: 3_750_000,
+    imageTargetBytes: 1_000_000,
   })
 })
 
@@ -152,6 +158,8 @@ test('soft-byte projection passes the capped maxBytes to the host reader', async
       height: 600,
       maxPixels: 480_000,
       maxBytes: 1_000_000,
+      maxImageBytes: 3_750_000,
+      imageTargetBytes: 1_000_000,
     },
   ])
 })
