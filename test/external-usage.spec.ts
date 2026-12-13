@@ -378,6 +378,41 @@ test('Kimi relative resets reject overflow without inventing a display start', a
   assert.equal(window.displayStartsAt, window.resetsAt! - 18_000_000)
 })
 
+test('Kimi duration and reset timestamps stay within the valid Date range', async () => {
+  const cases = [
+    {
+      window: { duration: `1${'0'.repeat(307)}`, timeUnit: 'HOUR' },
+      reset_in: '3600',
+      expectReset: true,
+      expectDuration: false,
+    },
+    {
+      window: { duration: 1, timeUnit: 'HOUR' },
+      reset_in: '8800000000000',
+      expectReset: false,
+      expectDuration: true,
+    },
+  ]
+  for (const { window, reset_in, expectReset, expectDuration } of cases) {
+    const usage = await fetchKimiCodeUsage('key', (async (
+      url: string | URL | Request,
+    ) => {
+      if (url === 'https://api.kimi.com/coding/v1/me')
+        return new Response(null, { status: 404 })
+      return Response.json({
+        limits: [{ window, detail: { limit: 100, used: 25, reset_in } }],
+      })
+    }) as typeof fetch)
+    const result = usage.windows![0]!
+    assert.equal(result.kind, 'other')
+    assert.equal(result.usedPercent, 25)
+    if (expectDuration) assert.equal(result.windowDurationMs, 3_600_000)
+    else assert.equal(result.windowDurationMs, undefined)
+    assert.equal(result.displayStartsAt, undefined)
+    assert.equal(result.resetsAt !== undefined, expectReset)
+  }
+})
+
 test('Kimi Code keeps valid usage and membership when the profile lookup fails', async () => {
   for (const failure of [
     () => new Response('sk-live-profile-secret', { status: 503 }),

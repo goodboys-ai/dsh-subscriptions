@@ -16,6 +16,7 @@ import {
   createSpeedLoader,
   createSpeedSetter,
   fastDescriptionKey,
+  fastConfirmation,
   MODEL_DIRECTORY_POLL_INTERVAL_MS,
 } from '../src/client/SpeedSelect.js'
 import { en, zh } from '../src/client/locales.js'
@@ -312,6 +313,13 @@ describe('speed select load timing', { concurrency: false }, () => {
     assert.match(zh[claude], /usage credits/)
     assert.match(en[claude], /entire context.*uncached/)
     assert.match(zh[claude], /整段上下文.*未缓存/)
+    const confirmation = fastConfirmation('claude', (key) => en[key])
+    assert.match(confirmation?.description ?? '', /entire context.*uncached/)
+    assert.equal(confirmation?.confirmLabel, en.speedFastConfirm)
+    assert.equal(
+      fastConfirmation('codex', (key) => en[key]),
+      undefined,
+    )
     assert.equal(fastDescriptionKey('fast', 'codex'), 'speedFastDescription')
     assert.equal(
       fastDescriptionKey('standard', 'claude'),

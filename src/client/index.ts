@@ -40,6 +40,7 @@ import {
   createSpeedLoader,
   createSpeedSetter,
   fastDescriptionKey,
+  fastConfirmation,
   notifySpeedChanged,
 } from './SpeedSelect.js'
 import type {
@@ -285,10 +286,17 @@ export function apply(ctx: ClientContext): void {
                     detail: t(fastDescriptionKey('fast', state.provider)),
                   },
                 ] as const
-              ).map((option) => ({
-                ...option,
-                active: option.id === state.tier,
-              }))
+              ).map((option) => {
+                const confirmation =
+                  option.id === 'fast'
+                    ? fastConfirmation(state.provider, t)
+                    : undefined
+                return {
+                  ...option,
+                  active: option.id === state.tier,
+                  ...(confirmation === undefined ? {} : { confirmation }),
+                }
+              })
             },
             onSelect: async (option, session) => {
               const wrote = await createSpeedSetter(

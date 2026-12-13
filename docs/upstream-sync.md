@@ -33,6 +33,6 @@ git fetch upstream --tags
 git log --oneline 75a8346..v0.9.6   # replace with the new tag
 ```
 
-Classify each commit: cherry-pick directly when the touched files survive here mostly intact; re-implement when the commit targets a rewritten area (the settings section, the RPC surface, the proxy) and only its intent applies. After porting, update the Sync point section above: move the baseline to the new tag, list what was ported or re-implemented on top, and note any commits deliberately skipped with the reason.
+Classify each commit: cherry-pick directly when the touched files survive here mostly intact; re-implement when the commit targets a rewritten area (the settings section, the RPC surface, the proxy) and only its intent applies. After porting, update the Sync point section above: move the reviewed-up-to ref to the exact newly reviewed upstream SHA, whether or not it is a tag, list what was ported or re-implemented on top, and note any commits deliberately skipped with the reason.
 
-The upstream README snapshots (`docs/upstream-README.md`, `docs/upstream-README.zh.md`) are refreshed only when the baseline moves; their header comment records which tag each snapshot matches.
+The upstream README snapshots (`docs/upstream-README.md`, `docs/upstream-README.zh.md`) are refreshed whenever the reviewed upstream ref moves; their header comment records the exact upstream SHA each snapshot matches.

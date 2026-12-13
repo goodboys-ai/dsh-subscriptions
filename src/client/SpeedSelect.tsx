@@ -17,6 +17,7 @@ import type {
   PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
+import type { SelectConfirmation } from '@deepseek-ai/dsh-client-ui-commands/client'
 import { callSubscriptionsAuth } from './SubscriptionsSection.js'
 import { subscriptionChromeCss } from './provider-settings-styles.js'
 import { en } from './locales.js'
@@ -335,6 +336,21 @@ export function fastDescriptionKey(
   return provider === 'claude'
     ? 'speedFastDescriptionClaude'
     : 'speedFastDescription'
+}
+
+/** Claude's /fast option needs an explicit full-cost acknowledgement. */
+export function fastConfirmation(
+  provider: string | undefined,
+  translate: (key: SubscriptionsKey) => string,
+): SelectConfirmation | undefined {
+  if (provider !== 'claude') return undefined
+  return {
+    title: translate('speedFast'),
+    description: translate('speedFastDescriptionClaude'),
+    acknowledgeLabel: translate('speedFastAcknowledge'),
+    cancelLabel: translate('speedFastCancel'),
+    confirmLabel: translate('speedFastConfirm'),
+  }
 }
 
 /**

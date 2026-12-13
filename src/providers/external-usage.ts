@@ -8,6 +8,15 @@ type HttpFetch = typeof fetch
 
 const DECIMAL_STRING = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
 const KIMI_PROFILE_TIMEOUT_MS = 1500
+const MAX_DATE_MS = 8_640_000_000_000_000
+
+function safeTime(value: number | undefined): value is number {
+  return (
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    Math.abs(value) <= MAX_DATE_MS
+  )
+}
 
 function numeric(value: unknown): number | undefined {
   if (typeof value === 'number')
@@ -28,10 +37,9 @@ function kimiReset(value: Record<string, unknown>): number | undefined {
     const seconds = numeric(value[key])
     if (seconds === undefined || seconds <= 0) continue
     const milliseconds = seconds * 1000
-    if (!Number.isFinite(milliseconds) || !Number.isSafeInteger(milliseconds))
-      continue
+    if (!safeTime(milliseconds)) continue
     const resetsAt = Date.now() + milliseconds
-    if (!Number.isSafeInteger(resetsAt)) continue
+    if (!safeTime(resetsAt)) continue
     return resetsAt
   }
   return undefined
@@ -272,10 +280,11 @@ export async function fetchKimiCodeUsage(
           : unit.includes('SECOND')
             ? 1000
             : undefined
-    const durationMs =
+    const multiplied =
       duration === undefined || duration <= 0 || multiplier === undefined
         ? undefined
         : duration * multiplier
+    const durationMs = safeTime(multiplied) ? multiplied : undefined
     const kind =
       durationMs === 18_000_000
         ? 'session'
@@ -302,10 +311,13 @@ export async function fetchKimiCodeUsage(
     // An anonymous `limits[]` entry gets no such assumption. Display only.
     const markerSpan =
       durationMs ?? (summary && kind === 'weekly' ? 604_800_000 : undefined)
-    const displayStart =
+    const displayStartTime =
       resetsAt !== undefined && markerSpan !== undefined
-        ? { displayStartsAt: Math.min(resetsAt - markerSpan, Date.now()) }
-        : {}
+        ? Math.min(resetsAt - markerSpan, Date.now())
+        : undefined
+    const displayStart = safeTime(displayStartTime)
+      ? { displayStartsAt: displayStartTime }
+      : {}
     modern.push({
       kind,
       usedPercent,

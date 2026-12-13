@@ -1269,7 +1269,7 @@
       "subject": "feat: add Kimi Code, GLM Coding Plan and Qwen subscriptions (#241)",
       "status": "pending",
       "area": "providers",
-      "forkCommits": ["774f658"],
+      "forkCommits": ["774f658", "0bea918"],
       "evidence": {
         "test": "test/external-usage.spec.ts",
         "ui": "test/subscription-usage-badge.spec.ts"
@@ -1281,7 +1281,7 @@
       "subject": "fix: address PR #241 review findings across Kimi, GLM, and Qwen subscriptions",
       "status": "pending",
       "area": "providers",
-      "reason": "The final authentication, usage and UI fixes belong to the GLM/Qwen vertical slices that this sync does not adopt. Do not import their rewritten dashboard or replace the fork's Kimi route."
+      "reason": "Kimi final fixes for redirect rejection, optional profile handling, display safety and wallet rounding are ported in 0bea918. The remaining authentication, usage and UI fixes belong to the GLM/Qwen vertical slices that this sync does not adopt; do not import their rewritten dashboard or replace the fork's Kimi route."
     },
     {
       "upstream": "26c59feca6327970c25099e7036ad15f5f1151af",
