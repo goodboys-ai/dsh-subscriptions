@@ -53,6 +53,7 @@ import {
   parseProviderJson,
   oauthEndpointError,
   OAuthEndpointError,
+  withTimeout,
 } from './common.js'
 import {
   AccountTokenManager,
@@ -979,7 +980,11 @@ export class ClaudeAdapter extends LlmAdapter {
     )
   }
 
-  /** Drop cached catalogs after login/logout so the next list does not reuse a stale plan. */
+  /**
+   * Drop catalog state without changing fast refusal cooldowns. This method is
+   * also used by read-only catalog refreshes; auth transitions clear those
+   * cooldowns separately through `authChanged`.
+   */
   clearAccountCatalog(account?: string): void {
     if (account === undefined) this.accountCatalogs.clear()
     else this.accountCatalogs.delete(account)
@@ -991,7 +996,6 @@ export class ClaudeAdapter extends LlmAdapter {
       this.catalogOwner = undefined
       this.catalog.invalidate()
     }
-    this.clearFastCooldown(account)
   }
 
   /** Clear fast cooldowns on auth changes or an explicit Fast selection. */
@@ -1185,12 +1189,16 @@ export class ClaudeAdapter extends LlmAdapter {
         try {
           const catalog = await this.catalogFor(key)
           return (
-            (await catalog.resolve(() =>
-              discoverOrRetryAuth(
-                (force) => this.options.tokens.session(key, force),
-                catalog,
-                () => this.fetchCatalog(key),
-              ),
+            (await withTimeout(
+              (signal) =>
+                catalog.resolve(() =>
+                  discoverOrRetryAuth(
+                    (force) => this.options.tokens.session(key, force),
+                    catalog,
+                    () => this.fetchCatalog(key, signal),
+                  ),
+                ),
+              DISCOVERY_TIMEOUT_MS,
             )) ?? []
           )
         } catch {

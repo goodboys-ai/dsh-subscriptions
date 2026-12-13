@@ -7,6 +7,7 @@ import { parseProviderJson, readBoundedJson } from './common.js'
 type HttpFetch = typeof fetch
 
 const DECIMAL_STRING = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
+const KIMI_PROFILE_TIMEOUT_MS = 1500
 
 function numeric(value: unknown): number | undefined {
   if (typeof value === 'number')
@@ -25,7 +26,13 @@ function kimiReset(value: Record<string, unknown>): number | undefined {
   }
   for (const key of ['reset_in', 'resetIn', 'ttl', 'window']) {
     const seconds = numeric(value[key])
-    if (seconds !== undefined && seconds > 0) return Date.now() + seconds * 1000
+    if (seconds === undefined || seconds <= 0) continue
+    const milliseconds = seconds * 1000
+    if (!Number.isFinite(milliseconds) || !Number.isSafeInteger(milliseconds))
+      continue
+    const resetsAt = Date.now() + milliseconds
+    if (!Number.isSafeInteger(resetsAt)) continue
+    return resetsAt
   }
   return undefined
 }
@@ -56,25 +63,36 @@ async function getUsage(
   apiKey: string,
   http: HttpFetch,
   signal?: AbortSignal,
+  redirect?: RequestRedirect,
 ): Promise<unknown> {
   const response = await http(url, {
     headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
     ...(signal === undefined ? {} : { signal }),
+    ...(redirect === undefined ? {} : { redirect }),
   })
   if (!response.ok)
     throw new Error(`Usage endpoint returned HTTP ${response.status}`)
   return parseProviderJson(response, 'external usage')
 }
 
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim().length > 0
-    ? value.trim()
-    : undefined
+/** Admit short, printable provider text without reflecting the caller's key. */
+function displayText(value: unknown, apiKey: string): string | undefined {
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cf}]/u.test(value))
+    return undefined
+  const trimmed = value.trim()
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 120 ||
+    (apiKey.length > 0 && trimmed.includes(apiKey))
+  )
+    return undefined
+  return trimmed
 }
 
 /** Convert Kimi's fixed-point Extra Usage wallet to the shared credit row. */
 function kimiWalletCredit(
   body: Record<string, unknown>,
+  apiKey: string,
 ): UsageCredit | undefined {
   const wallet = record(body.boosterWallet)
   if (
@@ -89,7 +107,10 @@ function kimiWalletCredit(
   if (fixed === undefined) return undefined
   const amount = fixed / 1_000_000
   const rounded = amount > 0 && amount < 0.01 ? '0.01' : amount.toFixed(2)
-  const currency = text(record(wallet.monthlyChargeLimit)?.currency)
+  const currency = displayText(
+    record(wallet.monthlyChargeLimit)?.currency,
+    apiKey,
+  )
   return {
     label: 'Extra Usage',
     text: `${rounded}${currency === undefined ? '' : ` ${currency}`}`,
@@ -106,28 +127,37 @@ async function kimiUsageResult(
   signal?: AbortSignal,
 ): Promise<ProviderUsage> {
   const membership = record(record(body.user)?.membership)
-  let plan = text(membership?.level) ?? 'Kimi Code'
+  let plan = displayText(membership?.level, apiKey) ?? 'Kimi Code'
   signal?.throwIfAborted()
+  const profileTimeout = AbortSignal.timeout(KIMI_PROFILE_TIMEOUT_MS)
+  const profileSignal =
+    signal === undefined
+      ? profileTimeout
+      : AbortSignal.any([signal, profileTimeout])
   try {
     const raw = await getUsage(
       'https://api.kimi.com/coding/v1/me',
       apiKey,
       http,
-      signal,
+      profileSignal,
+      'error',
     )
+    profileTimeout.throwIfAborted()
     signal?.throwIfAborted()
     const me = record(raw)
-    plan = text(me?.user_level_name) ?? plan
+    plan = displayText(me?.user_level_name, apiKey) ?? plan
   } catch (error) {
+    if (signal?.aborted === true) throw error
     if (
-      signal?.aborted === true ||
-      (error instanceof Error && error.name === 'AbortError')
+      !profileTimeout.aborted &&
+      error instanceof Error &&
+      error.name === 'AbortError'
     )
       throw error
-    // Plan metadata is optional; HTTP, transport and redacted JSON failures
-    // must not hide a successful usage response or expose provider text.
+    // A local profile timeout, HTTP, transport and redacted JSON failures are
+    // optional-metadata failures. Parent cancellation still throws above.
   }
-  const credit = kimiWalletCredit(body)
+  const credit = kimiWalletCredit(body, apiKey)
   return {
     supported: true,
     windows,
@@ -197,6 +227,7 @@ export async function fetchKimiCodeUsage(
       apiKey,
       http,
       signal,
+      'error',
     ),
   )
   if (body === undefined)
@@ -256,7 +287,10 @@ export async function fetchKimiCodeUsage(
             ? 'weekly'
             : 'other'
     const resetsAt = kimiReset(detail)
-    const scope = detail.name ?? detail.title ?? item.name ?? item.title
+    const scope = displayText(
+      detail.name ?? detail.title ?? item.name ?? item.title,
+      apiKey,
+    )
     // A vendor-declared span anchors the display marker at
     // min(reset − span, now); pace stays unverified (rolling semantics
     // are not established), so the assumed instant rides displayStartsAt.
@@ -275,7 +309,7 @@ export async function fetchKimiCodeUsage(
     modern.push({
       kind,
       usedPercent,
-      ...(typeof scope === 'string' ? { scope } : {}),
+      ...(scope === undefined ? {} : { scope }),
       ...(resetsAt === undefined ? {} : { resetsAt }),
       ...(durationMs === undefined ? {} : { windowDurationMs: durationMs }),
       // A whole seven-day bucket reset, not a rolling span, only where the
