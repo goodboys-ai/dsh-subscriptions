@@ -207,12 +207,14 @@ test('mapChatCompletionsUsage subtracts cached input and reports reasoning outpu
     mapChatCompletionsUsage({
       prompt_tokens: 100,
       completion_tokens: 40,
+      total_tokens: 140,
       prompt_tokens_details: { cached_tokens: 30 },
       completion_tokens_details: { reasoning_tokens: 10 },
     }),
     {
       inputTokens: 70,
       outputTokens: 40,
+      totalTokens: 140,
       cacheReadTokens: 30,
       reasoningTokens: 10,
     },

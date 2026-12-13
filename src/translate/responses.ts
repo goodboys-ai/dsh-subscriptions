@@ -261,6 +261,7 @@ export interface ResponsesStreamEvent {
 export interface ResponsesUsage {
   input_tokens: number
   output_tokens: number
+  total_tokens?: number
   input_tokens_details?: { cached_tokens?: number }
   output_tokens_details?: { reasoning_tokens?: number }
 }
@@ -277,6 +278,10 @@ export function mapResponsesUsage(usage: ResponsesUsage): TokenUsage {
   return {
     inputTokens: usage.input_tokens - (cached ?? 0),
     outputTokens: usage.output_tokens,
+    // The provider's exact total is not recomputed from the disjoint buckets.
+    ...(usage.total_tokens !== undefined
+      ? { totalTokens: usage.total_tokens }
+      : {}),
     ...(cached !== undefined ? { cacheReadTokens: cached } : {}),
     ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
   }

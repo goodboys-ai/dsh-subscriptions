@@ -224,6 +224,7 @@ export interface ChatCompletionsStreamEvent {
 export interface ChatCompletionsUsage {
   prompt_tokens: number
   completion_tokens: number
+  total_tokens?: number
   prompt_tokens_details?: { cached_tokens?: number }
   completion_tokens_details?: { reasoning_tokens?: number }
 }
@@ -242,6 +243,10 @@ export function mapChatCompletionsUsage(
   return {
     inputTokens: usage.prompt_tokens - (cached ?? 0),
     outputTokens: usage.completion_tokens,
+    // The provider's exact total is not recomputed from the disjoint buckets.
+    ...(usage.total_tokens !== undefined
+      ? { totalTokens: usage.total_tokens }
+      : {}),
     ...(cached !== undefined ? { cacheReadTokens: cached } : {}),
     ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
   }

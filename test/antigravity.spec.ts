@@ -413,6 +413,7 @@ test('stream translator emits reasoning, text, tool call, usage, finish, and rep
         cachedContentTokenCount: 2,
         candidatesTokenCount: 4,
         thoughtsTokenCount: 1,
+        totalTokenCount: 15,
       },
     },
   })
@@ -435,7 +436,8 @@ test('stream translator emits reasoning, text, tool call, usage, finish, and rep
   const usage = chunks.find((chunk) => chunk.type === 'usage')
   assert.deepEqual(usage?.usage, {
     inputTokens: 8,
-    outputTokens: 4,
+    outputTokens: 5,
+    totalTokens: 15,
     cacheReadTokens: 2,
     reasoningTokens: 1,
   })
