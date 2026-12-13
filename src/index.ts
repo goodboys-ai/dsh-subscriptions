@@ -1203,7 +1203,11 @@ export function apply(ctx: Context, config: Config): void {
   const modelSpeeds = new ModelSpeeds()
   const speedBySession = new Map<string, SpeedTier>()
   const speedBySessionModel = new Map<string, Map<string, SpeedTier>>()
-  const selectedSpeed = (sessionId: string, model?: string): SpeedTier => {
+  const selectedSpeed = (
+    sessionId: string,
+    model?: string,
+    useSubagentDefault = true,
+  ): SpeedTier => {
     if (model !== undefined) model = parseAccountModelId(model)?.model ?? model
     const explicit =
       (model === undefined
@@ -1217,7 +1221,9 @@ export function apply(ctx: Context, config: Config): void {
       .get('agents')
       ?.get(sessionId as NonNullable<GenerateOptions['sessionId']>)
     if (model !== undefined && agent?.session.header.origin === 'subagent') {
-      return preferences.subagentSpeed(model)
+      // Only Codex has durable subagent defaults. Claude must not inherit a
+      // same-named entry manually present in the Codex map.
+      return useSubagentDefault ? preferences.subagentSpeed(model) : 'standard'
     }
     return model === undefined
       ? 'standard'
@@ -1370,6 +1376,9 @@ export function apply(ctx: Context, config: Config): void {
           // store on every request so a save applies from the next turn.
           promptCacheTtlOverride: () => preferences.promptCacheTtl(),
           pool: () => poolAdapter,
+          speedFor: (sessionId: string | undefined, model: string): boolean =>
+            sessionId !== undefined &&
+            selectedSpeed(sessionId, model, false) === 'fast',
         })
         claudeAdapter = adapter
         adapters.set('claude', adapter)
@@ -1671,11 +1680,36 @@ export function apply(ctx: Context, config: Config): void {
             fastModels.push(accountModelId(key, model))
         }
       }
+      const claudeFastModels = new Set<string>()
+      if (claudeAdapter !== undefined) {
+        for (const id of await claudeAdapter.fastCapableModels()) {
+          claudeFastModels.add(id)
+          if (!fastModels.includes(id)) fastModels.push(id)
+        }
+        const claudeAccounts = preferences.get('claude').accounts
+        for (const { key } of (await claudeTokens?.list()) ?? []) {
+          if (
+            !claudeAccounts ||
+            !Object.hasOwn(claudeAccounts, key) ||
+            claudeAccounts[key].independentEntry !== true
+          )
+            continue
+          for (const id of await claudeAdapter.fastCapableModels(key)) {
+            const accountId = accountModelId(key, id)
+            claudeFastModels.add(accountId)
+            if (!fastModels.includes(accountId)) fastModels.push(accountId)
+          }
+        }
+      }
       return {
         tier:
           model !== undefined && !fastModels.includes(model)
             ? 'standard'
-            : selectedSpeed(sessionId, model),
+            : selectedSpeed(
+                sessionId,
+                model,
+                model === undefined || !claudeFastModels.has(model),
+              ),
         fastModels,
       }
     },
@@ -1683,14 +1717,19 @@ export function apply(ctx: Context, config: Config): void {
       if (model === undefined) {
         // Legacy callers keep an explicit session-only Standard/Fast override.
         speedBySession.set(sessionId, tier)
+        if (tier === 'fast') claudeAdapter?.clearFastCooldown()
         return
       }
-      model = parseAccountModelId(model)?.model ?? model
+      const parsed = parseAccountModelId(model)
+      model = parsed?.model ?? model
       await modelSpeeds.set(model, tier)
       const choices =
         speedBySessionModel.get(sessionId) ?? new Map<string, SpeedTier>()
       choices.set(model, tier)
       speedBySessionModel.set(sessionId, choices)
+      if (tier === 'fast') {
+        claudeAdapter?.clearFastCooldown(parsed?.account, model)
+      }
     },
   }
   // Per-model default effort overrides (the Settings page's model pickers).

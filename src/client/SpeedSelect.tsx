@@ -1,11 +1,10 @@
 /**
- * Codex Speed toggle: one small control in the composer's right tool row
+ * Speed toggle: one small control in the composer's right tool row
  * (`conversation.input.right`), switching the session between standard routing
- * and the fast (priority) service tier — the Codex desktop app's Speed menu.
+ * and fast mode: Codex's priority service tier or Claude's usage-credit mode.
  * Choices persist per model in the node half; legacy model-less RPC callers
  * retain a session-only override. The control renders nothing until the
- * first load proves the session's current model is a codex model whose catalog
- * advertises the fast tier.
+ * first load proves the session's current model supports fast mode.
  *
  * Every color resolves through a `--dsw-alias-*` design token and every
  * user-visible string goes through the locale `t` of the
@@ -23,7 +22,7 @@ import { subscriptionChromeCss } from './provider-settings-styles.js'
 import { en } from './locales.js'
 import type { SubscriptionsKey } from './locales.js'
 
-/** One session's speed choice: standard routing or the fast (priority) tier. */
+/** One session's speed choice: standard routing or provider-specific fast mode. */
 export type SpeedTier = 'standard' | 'fast'
 
 /** `speed` endpoint value, mirrored from the node half. */
@@ -32,11 +31,20 @@ export interface SpeedState {
   fastModels: string[]
 }
 
+/** Providers with models that can expose the Speed control. */
+export const SPEED_PROVIDERS: readonly string[] = ['codex', 'claude']
+
+function hasSpeed(provider: string | undefined): boolean {
+  return provider !== undefined && SPEED_PROVIDERS.includes(provider)
+}
+
 /** What {@link SpeedSelect} renders from: visibility plus the current tier. */
 export interface SpeedSelectState {
   visible: boolean
   /** Model whose confirmed tier is displayed, used to reject stale saves. */
   model?: string
+  /** Provider of the displayed model, used for billing copy and cooldown clears. */
+  provider?: string
   tier: SpeedTier
 }
 
@@ -131,12 +139,12 @@ export function createSpeedLoader(
       'speed',
       {
         sessionId,
-        ...(current?.provider === 'codex' ? { model: current.model } : {}),
+        ...(hasSpeed(current?.provider) ? { model: current!.model } : {}),
       },
     )
     const visible =
       current !== null &&
-      current.provider === 'codex' &&
+      hasSpeed(current.provider) &&
       state.fastModels.includes(current.model)
     // Never publish a tier read for a selection that changed while RPC was pending.
     const latest = await readCurrent()
@@ -148,7 +156,9 @@ export function createSpeedLoader(
     return {
       visible,
       tier: state.tier,
-      ...(visible && current ? { model: current.model } : {}),
+      ...(visible && current
+        ? { model: current.model, provider: current.provider }
+        : {}),
     }
   }
 }
@@ -294,13 +304,13 @@ export function createSpeedSetter(
         models === undefined
           ? null
           : ((await models()?.directoryFor(sessionId).load())?.current ?? null)
-      if (models !== undefined && current?.provider !== 'codex') return false
+      if (models !== undefined && !hasSpeed(current?.provider)) return false
       if (displayedModel !== undefined && current?.model !== displayedModel)
         return false
       await callSubscriptionsAuth(connection.rpc, 'setSpeed', {
         sessionId,
         tier,
-        ...(current?.provider === 'codex' ? { model: current.model } : {}),
+        ...(hasSpeed(current?.provider) ? { model: current!.model } : {}),
       })
       return true
     } catch {
@@ -315,6 +325,17 @@ function fallbackTranslate(key: SubscriptionsKey): string {
 }
 
 const TIERS: readonly SpeedTier[] = ['standard', 'fast']
+
+/** Claude fast mode bills credits; Codex keeps its priority-tier description. */
+export function fastDescriptionKey(
+  tier: SpeedTier,
+  provider: string | undefined,
+): SubscriptionsKey {
+  if (tier !== 'fast') return 'speedStandardDescription'
+  return provider === 'claude'
+    ? 'speedFastDescriptionClaude'
+    : 'speedFastDescription'
+}
 
 /**
  * The composer Speed control: a trigger reading `速度 · 快速`/`速度 · 标准`
@@ -440,10 +461,14 @@ export function SpeedSelect({
 
   const choose = (tier: SpeedTier): void => {
     if (busy) return
-    if (tier === state.tier) {
+    if (
+      tier === state.tier &&
+      (tier !== 'fast' || state.provider !== 'claude')
+    ) {
       setOpen(false)
       return
     }
+    // Re-selecting Claude Fast is a real write: it clears a refusal cooldown.
     setBusy(true)
     void setSpeed(tier, state.model).then(
       (ok) => {
@@ -469,9 +494,7 @@ export function SpeedSelect({
   const tierName = (tier: SpeedTier): string =>
     translate(tier === 'fast' ? 'speedFast' : 'speedStandard')
   const tierDescription = (tier: SpeedTier): string =>
-    translate(
-      tier === 'fast' ? 'speedFastDescription' : 'speedStandardDescription',
-    )
+    translate(fastDescriptionKey(tier, state.provider))
   const triggerLabel = `${translate('speed')} · ${tierName(state.tier)}`
 
   return (

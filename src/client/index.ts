@@ -39,6 +39,7 @@ import {
   createModelSelectionWatch,
   createSpeedLoader,
   createSpeedSetter,
+  fastDescriptionKey,
   notifySpeedChanged,
 } from './SpeedSelect.js'
 import type {
@@ -223,7 +224,7 @@ export function apply(ctx: ClientContext): void {
   // The /fast slash command offers the same Standard/Fast choice as a popup.
   // `available` is synchronous and sees only the session id, so the command
   // stays listed everywhere; `options` throws the friendly gate when the
-  // session's current model is not a fast-capable codex model (the same
+  // session's current model is not a fast-capable Codex or Claude model (the same
   // in-popup error posture the /model contribution uses for its guards).
   ctx.inject(['commandUi'], (scope: ClientContext) => {
     const command = scope.get('commandUi') as CommandUiContract
@@ -264,7 +265,7 @@ export function apply(ctx: ClientContext): void {
                   {
                     id: 'fast',
                     label: t('speedFast'),
-                    detail: t('speedFastDescription'),
+                    detail: t(fastDescriptionKey('fast', state.provider)),
                   },
                 ] as const
               ).map((option) => ({

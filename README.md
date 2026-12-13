@@ -32,13 +32,13 @@ Models that advertise reasoning levels get an **Effort** selector in the same me
 
 ![Reasoning effort selector](docs/images/model-effort.png)
 
-Codex models whose catalog advertises the fast tier get a **Speed** toggle in the composer's tool row: Standard or Fast, remembered separately for each model across restarts.
+Codex models whose catalog advertises the fast tier get a **Speed** toggle in the composer's tool row: Standard or Fast, remembered separately for each model across restarts. Claude Opus 5.5, Fable 5.2, Mythos 5.2, and Opus 5 (including dated snapshots) offer the same toggle and `/fast` command. Claude Fast uses `speed: "fast"` and bills usage credits; refusals fall back to Standard with a per-account, per-model cooldown. See [Claude fast mode](docs/claude-fast-mode.md).
 
 ![Speed toggle with the Standard/Fast menu open](docs/images/speed-toggle.png)
 
 **Settings → Subscriptions → provider → Manage** edits account aliases, pool participation, model allowlists, and the per-model effort, subagent speed, context, and tool settings. A context value only lowers the window a session plans against, never above what the provider advertises; Codex and Claude support it, and it does not enlarge the API's capacity. Without an override, Codex uses a 128k local context budget and reserves 8192 tokens for output; neither value is sent as a new Codex API limit.
 
-For Codex, **Subagent default speed** applies to subsequent subagent requests using that model, regardless of the parent model. An explicit Speed choice in the subagent session overrides the saved default, and a parent's choice never propagates. The default and model-bound composer choices survive restart; legacy model-less session overrides do not. Fast still requires current model support, and requests without live subagent metadata use Standard.
+For Codex, **Subagent default speed** applies to subsequent subagent requests using that model, regardless of the parent model. An explicit Speed choice in the subagent session overrides the saved default, and a parent's choice never propagates. Claude subagents start at Standard unless explicitly overridden in that child session; the saved subagent defaults remain Codex-only. The default and model-bound composer choices survive restart; legacy model-less session overrides do not. Fast still requires current model support, and requests without live subagent metadata use Standard.
 
 ![Model settings](docs/images/model-settings.png)
 

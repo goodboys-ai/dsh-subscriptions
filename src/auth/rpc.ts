@@ -82,20 +82,20 @@ export interface VideoBytesResult {
 /** Bare MP4 file names the `video` endpoint accepts (no path separators). */
 const VIDEO_NAME_PATTERN = /^[\w.-]+\.mp4$/
 
-/** One session's speed choice: standard routing or the fast (priority) tier. */
+/** One session's speed choice: standard routing or provider-specific fast mode. */
 export type SpeedTier = 'standard' | 'fast'
 
 /** `speed` endpoint value: the session's choice plus the visibility list. */
 export interface SpeedState {
   /** Explicit session speed, or the subagent's model default when supplied. */
   tier: SpeedTier
-  /** Codex model ids whose catalog advertises a fast tier. */
+  /** Codex fast-tier ids and Claude fast-mode ids, including independent accounts. */
   fastModels: string[]
 }
 
-/** Session overrides plus persisted subagent model defaults. */
+/** Session/model choices; durable subagent defaults remain Codex-only. */
 export interface SpeedController {
-  /** Pass the current Codex model to resolve a subagent's default speed. */
+  /** Resolve remembered Codex/Claude speed, with subagent defaults only for Codex. */
   speed(sessionId: string, model?: string): Promise<SpeedState>
   /** Set the session override and persist it for this model when supplied. */
   setSpeed(sessionId: string, tier: SpeedTier, model?: string): Promise<void>
