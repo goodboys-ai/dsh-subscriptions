@@ -22,6 +22,6 @@ A refusal cools Fast for that account and model. Rate/capacity refusals use 60 s
 
 Speed catalog discovery resolves each account's cache quietly. A cold discovery failure returns no fast models and emits no warning, so the toggle hides rather than falling back to a static catalog while offline. A previously resolved catalog can still serve the model list during a later offline refresh.
 
-Claude subagents start at Standard rather than inheriting the parent's choice or the durable model choice. An explicit Speed selection in the child session can enable Fast. Saved **Subagent default speed** values remain Codex-only, including a same-named Claude model id manually placed in the Codex map.
+Claude subagents start at Standard rather than inheriting the parent's choice or the durable model choice. An explicit Speed selection in the child session can enable Fast, and that model-persisted choice can carry into a subsequent ordinary session; sibling subagent sessions without an explicit or model-persisted choice still use Standard. Saved **Subagent default speed** values remain Codex-only, including a same-named Claude model id manually placed in the Codex map.
 
 The protocol port deliberately excludes Claude thinking replay and thinking-binding changes. The decision and verification boundary are recorded in the [Claude fast mode Agent Note](../.agents/notes/implemented/provider/2026-12-13-claude-fast-mode.md).

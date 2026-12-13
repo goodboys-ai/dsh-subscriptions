@@ -3,8 +3,8 @@
 ## v0.6.0 — 2026-12-13
 
 - **Claude Fast mode.** Opus 5.5, Fable 5.2, Mythos 5.2, Opus 5, and dated snapshots offer the Speed toggle and `/fast`. Fast requests use `speed: "fast"` and the required beta, while auxiliary purposes stay standard. Refusals fall back once to standard with account/model cooldowns; bounded private response classification preserves redacted errors and account-suspension priority. Claude subagents default to Standard, independently of Codex defaults.
-- **Subagent usage headers.** One-shot and continuable subagent sessions can show the usage pill and dialog from the latest completed turn's final route. Missing or empty attribution hides the header instead of retaining or rotating to another provider; the composer's existing behavior remains intact.
-- **Kimi plan and wallet.** Usage cards and badges can show membership level and Extra Usage balance. Optional profile metadata never hides valid quota or cancels the request silently, and numeric strings accept only bounded decimal forms.
+- **Subagent usage headers.** One-shot and continuable subagent sessions can show the usage pill and dialog from the latest completed turn-tail's last aggregated route. Missing or empty attribution hides the header instead of retaining or rotating to another provider; the composer's existing behavior remains intact.
+- **Kimi plan and wallet.** Usage cards and badges can show membership level and Extra Usage balance. Optional profile metadata never hides valid quota or cancels the request silently, numeric strings accept only decimal forms, and reset arithmetic must stay finite and safe.
 - **Upstream review advanced to `f36de34a`.** Release-only commits and the sidebar preference are not adopted. Google AI Ultra migration and the GLM/Qwen provider vertical slices remain pending designs; Antigravity and the existing Kimi route stay unchanged.
 
 ## v0.5.0 — 2026-12-12

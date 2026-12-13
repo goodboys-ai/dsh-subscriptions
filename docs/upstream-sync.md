@@ -19,7 +19,7 @@ The machine-readable record is [upstream-ports.json](upstream-ports.json): one e
 
 ## How the baseline was determined
 
-1. `docs/upstream-README.md` is a snapshot of upstream's README; it diffs smallest against the `v0.9.5` tag (11 changed lines: one added header comment, one `web_search` wording line, and the Proxy section replaced by the fork's Network routing note).
+1. `docs/upstream-README.md` began as a snapshot of upstream's README at `v0.9.5` (then 11 changed lines: one added header comment, one `web_search` wording line, and the Proxy section replaced by the fork's Network routing note). The current snapshot at `f36de34aa00d68849c7dc7b3148607ec06f17085` is refreshed at each sync point and preserves only that header comment.
 2. `src/auth/store.ts` and `src/client/fast-command.ts` in this repo are byte-identical to upstream at `v0.9.5`; every other shared file differs only by the fork's mechanical renames (`proxiedFetch` → `hostFetch`, package name) or the deliberate proxy-layer removal.
 3. This repo's git history contains every upstream commit through `v0.9.5` as a literal ancestor (the repo was derived from a full upstream clone); `git merge-base --is-ancestor 75a8346 HEAD` confirms it.
 

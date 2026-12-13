@@ -249,6 +249,45 @@ test('Claude Speed RPC covers persistence, subagents, accounts, and cooldown cle
     assert.equal(await stream(bModel, 'fresh'), undefined)
     assert.equal(requests.length, start + 1)
     assert.equal(requests.at(-1)!.account, 'b')
+
+    // A pure catalog refresh must not clear B's cooldown (PR #87 regression).
+    assert.equal(
+      (await call('providerSettings', { provider: 'claude', force: true })).ok,
+      true,
+    )
+    start = requests.length
+    assert.equal(await stream(bModel, 'fresh'), undefined)
+    assert.equal(requests.length, start + 1)
+
+    // Cool A too, then log out only B. Restoring B's fixture session after the
+    // real logout lets the next request prove that its cooldown was cleared.
+    refusals.set('a', [
+      () =>
+        new Response(
+          JSON.stringify({ error: { message: 'Fast mode: credits_required' } }),
+          { status: 402 },
+        ),
+    ])
+    await stream(aModel, 'fresh')
+    assert.equal(
+      (await call('logout', { provider: 'claude', account: 'b' })).ok,
+      true,
+    )
+    await saveAccountSession('claude', 'b', {
+      accessToken: 'synthetic-b',
+      refreshToken: 'synthetic-refresh',
+      expiresAt: Date.now() + 86_400_000,
+      scopes: 'scope',
+    })
+    start = requests.length
+    assert.equal(await stream(bModel, 'fresh'), 'fast')
+    assert.equal(requests.length, start + 1)
+    assert.equal(requests.at(-1)!.account, 'b')
+    // B's auth transition must not clear A's independent cooldown.
+    start = requests.length
+    assert.equal(await stream(aModel, 'fresh'), undefined)
+    assert.equal(requests.length, start + 1)
+    assert.equal(requests.at(-1)!.account, 'a')
   } finally {
     await runtime?.dispose()
     if (previous === undefined) delete process.env.DSH_HOME

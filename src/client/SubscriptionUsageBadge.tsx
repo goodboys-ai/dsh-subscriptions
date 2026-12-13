@@ -671,7 +671,7 @@ export function SubscriptionUsageBadge({
   const quotaMode = useQuotaDisplayMode()
   useQuotaClock()
   const current = selection?.provider
-  // A child header follows its actual route, including an unknown or
+  // A child header follows its last aggregated route, including an unknown or
   // non-subscription route; retention and rotation belong to the composer.
   const badgeSelection = headerPlacement
     ? selection

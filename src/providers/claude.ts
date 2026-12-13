@@ -838,6 +838,8 @@ export interface ClaudeAdapterOptions {
   pool?: () => PoolAdapter | undefined
   /** Whether to fetch the live catalog when logged in (false when config `models` overrides). */
   discovery: boolean
+  /** Per-account fast-catalog timeout; defaults to DISCOVERY_TIMEOUT_MS. */
+  discoveryTimeoutMs?: number
   fetchFn?: FetchFn
   onWarn?: (message: string) => void
   /** How long this route may hold a turn open waiting for a rate-limit window; defaults to waiting on, six-hour ceiling. */
@@ -1165,7 +1167,9 @@ export class ClaudeAdapter extends LlmAdapter {
 
   /**
    * Fast-capable catalog ids for the Speed RPC. Discovery failures stay silent
-   * so opening the composer cannot repeatedly emit offline warnings.
+   * so opening the composer cannot repeatedly emit offline warnings. Each
+   * account has a cold-discovery timeout and fails independently; warm caches
+   * keep the existing stale-while-revalidate behavior.
    */
   async fastCapableModels(account?: string): Promise<string[]> {
     const accounts =
@@ -1198,7 +1202,7 @@ export class ClaudeAdapter extends LlmAdapter {
                     () => this.fetchCatalog(key, signal),
                   ),
                 ),
-              DISCOVERY_TIMEOUT_MS,
+              this.options.discoveryTimeoutMs ?? DISCOVERY_TIMEOUT_MS,
             )) ?? []
           )
         } catch {

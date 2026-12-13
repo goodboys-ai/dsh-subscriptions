@@ -310,6 +310,8 @@ describe('speed select load timing', { concurrency: false }, () => {
     assert.equal(claude, 'speedFastDescriptionClaude')
     assert.match(en[claude], /usage credits/)
     assert.match(zh[claude], /usage credits/)
+    assert.match(en[claude], /entire context.*uncached/)
+    assert.match(zh[claude], /整段上下文.*未缓存/)
     assert.equal(fastDescriptionKey('fast', 'codex'), 'speedFastDescription')
     assert.equal(
       fastDescriptionKey('standard', 'claude'),
@@ -358,6 +360,7 @@ describe('speed select load timing', { concurrency: false }, () => {
           node.props['aria-checked'] === true,
       )!
       assert.match(text(fast), /usage credits/)
+      assert.match(text(fast), /entire context.*uncached/)
       fast.props.onClick()
       await settle(component)
       assert.deepEqual(writes, [{ tier: 'fast', model: 'claude-opus-5-5' }])

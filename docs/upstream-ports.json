@@ -1274,7 +1274,7 @@
         "test": "test/external-usage.spec.ts",
         "ui": "test/subscription-usage-badge.spec.ts"
       },
-      "reason": "Only Kimi membership, best-effort profile metadata, Extra Usage wallet and decimal-string compatibility are ported. Keep DSH's built-in Kimi route and the fork's usage-only design; Kimi OAuth/inference and the GLM/Qwen authentication, catalog, adapter and native-UI vertical slices remain separate work. limit_month_code stays pending."
+      "reason": "Port Kimi membership, bounded best-effort profile metadata, redirect: error on both endpoints, Extra Usage wallet, decimal-string compatibility and display-text secret rejection. Keep DSH's built-in Kimi route and the fork's usage-only design; Kimi OAuth/inference and the GLM/Qwen authentication, catalog, adapter and native-UI vertical slices remain separate work. limit_month_code stays pending."
     },
     {
       "upstream": "27efe84b95b11ed56a4cc18d50e0d602ef3ba843",

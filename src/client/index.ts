@@ -223,7 +223,7 @@ export function apply(ctx: ClientContext): void {
   )
 
   // Addressed and listed child sessions cannot rely on modelDirectories.
-  // Their header reads the actual completed-turn route instead; root sessions
+  // Their header reads the last aggregated completed-turn route; root sessions
   // keep the composer badge above.
   ctx.slots.inject('conversation.session.header.utilities', () =>
     ctx.slots.register(

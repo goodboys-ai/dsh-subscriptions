@@ -431,7 +431,7 @@ function speeds(sent: CooldownSent[], start: number): unknown[] {
   return sent.slice(start).map((entry) => entry.speed)
 }
 
-test('cooldown isolates accounts/models, expires, and clears on auth change or exact model', async () => {
+test('cooldown isolates accounts/models, expires, and separates catalog refresh from explicit clears', async () => {
   const harness = await cooldownHarness()
   let now = 1_000_000
   Date.now = () => now
@@ -460,6 +460,15 @@ test('cooldown isolates accounts/models, expires, and clears on auth change or e
     await harness.run('b', MODEL)
     harness.adapter.clearAccountCatalog('a')
     let start = harness.sent.length
+    await harness.run('a', MODEL)
+    assert.deepEqual(speeds(harness.sent, start), [undefined])
+    start = harness.sent.length
+    await harness.run('b', MODEL)
+    assert.deepEqual(speeds(harness.sent, start), [undefined])
+
+    // The explicit account-scoped clear is separate from catalog invalidation.
+    harness.adapter.clearFastCooldown('a')
+    start = harness.sent.length
     await harness.run('a', MODEL)
     assert.deepEqual(speeds(harness.sent, start), ['fast'])
     start = harness.sent.length
@@ -557,5 +566,53 @@ test('fastCapableModels is silent on cold errors and reuses a warm catalog offli
   } finally {
     globalThis.fetch = originalFetch
     Date.now = originalNow
+  }
+})
+
+test('a hung cold account aborts without blocking another account catalog', async () => {
+  const originalFetch = globalThis.fetch
+  let aborted = false
+  let sawSignal = false
+  const warnings: string[] = []
+  try {
+    globalThis.fetch = (async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const authorization = new Headers(init?.headers).get('authorization')
+      if (authorization === 'Bearer synthetic-a') {
+        sawSignal = init?.signal !== undefined
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            aborted = true
+          },
+          { once: true },
+        )
+        // Deliberately never settle, even after the abort event fires.
+        return new Promise<Response>(() => {})
+      }
+      return new Response(
+        JSON.stringify({ data: [{ id: MODEL, display_name: MODEL }] }),
+      )
+    }) as typeof globalThis.fetch
+    const adapter = new ClaudeAdapter({
+      models: [{ id: MODEL, name: MODEL }],
+      streamIdleTimeoutMs: 1_000,
+      tokens: tokens(['a', 'b']),
+      discovery: true,
+      discoveryTimeoutMs: 10,
+      resolveCliVersion: async () => '2.1.999',
+      onWarn: (message) => {
+        warnings.push(message)
+      },
+    })
+    const pending = adapter.fastCapableModels()
+    assert.deepEqual(await pending, [MODEL])
+    assert.equal(sawSignal, true)
+    assert.equal(aborted, true)
+    assert.deepEqual(warnings, [])
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })

@@ -249,7 +249,8 @@ export const en = {
   speedStandardDescription: 'Default speed',
   speedFast: 'Fast',
   speedFastDescription: '1.5x speed, more usage',
-  speedFastDescriptionClaude: 'Up to 2.5x speed, billed to usage credits',
+  speedFastDescriptionClaude:
+    'Up to 2.5x speed; the entire context is billed again at uncached rates using usage credits',
   commandFast: 'Switch the speed tier (Standard/Fast)',
   commandFastUnavailable:
     'The current model has no fast tier; /fast works on Codex models whose catalog advertises one and on Claude Opus 5.5, Fable 5.2, Mythos 5.2 and Opus 5',
@@ -541,7 +542,8 @@ export const zh = {
   speedStandardDescription: '默认速度',
   speedFast: '快速',
   speedFastDescription: '约 1.5 倍速度，消耗更多用量',
-  speedFastDescriptionClaude: '最高约 2.5 倍速度，从 usage credits 扣费',
+  speedFastDescriptionClaude:
+    '最高约 2.5 倍速度；整段上下文将按未缓存价格重新使用 usage credits 计费',
   commandFast: '切换速度档（标准/快速）',
   commandFastUnavailable:
     '当前模型不支持快速档；/fast 仅对目录声明了 fast tier 的 Codex 模型，以及 Claude Opus 5.5、Fable 5.2、Mythos 5.2、Opus 5 可用',

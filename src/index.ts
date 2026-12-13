@@ -1179,6 +1179,9 @@ export function apply(ctx: Context, config: Config): void {
     // state (isolation is already account-scoped — this is memory hygiene).
     if (provider === 'copilot') copilotAdapter?.clearReplayState()
     adapters.get(provider)?.clearAccountCatalog(account)
+    // Catalog refreshes also call clearAccountCatalog and must preserve fast
+    // cooldowns. Only this actual auth boundary clears them by account.
+    if (provider === 'claude') claudeAdapter?.clearFastCooldown(account)
     poolHealth?.clear(provider, account)
     poolUsage?.invalidate(provider, account)
     poolAdapter?.invalidate()
