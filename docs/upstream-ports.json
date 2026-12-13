@@ -1281,7 +1281,7 @@
       "subject": "fix: address PR #241 review findings across Kimi, GLM, and Qwen subscriptions",
       "status": "pending",
       "area": "providers",
-      "reason": "Kimi final fixes for redirect rejection, optional profile handling, display safety and wallet rounding are ported in 0bea918. The remaining authentication, usage and UI fixes belong to the GLM/Qwen vertical slices that this sync does not adopt; do not import their rewritten dashboard or replace the fork's Kimi route."
+      "reason": "Wallet rounding is ported in 774f658; redirect rejection, bounded profile handling and display safety are ported in 0bea918. The remaining authentication, usage and UI fixes belong to the GLM/Qwen vertical slices that this sync does not adopt; do not import their rewritten dashboard or replace the fork's Kimi route."
     },
     {
       "upstream": "26c59feca6327970c25099e7036ad15f5f1151af",
