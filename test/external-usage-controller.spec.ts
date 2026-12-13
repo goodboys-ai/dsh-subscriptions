@@ -42,11 +42,13 @@ test('Kimi Code usage sends the resolved key to the Kimi usages endpoint', async
   let calls = 0
   const http = (async (url: string | URL | Request, init?: RequestInit) => {
     calls += 1
-    assert.equal(String(url), 'https://api.kimi.com/coding/v1/usages')
     assert.equal(
       (init?.headers as Record<string, string>).authorization,
       'Bearer kimi-secret',
     )
+    if (String(url) === 'https://api.kimi.com/coding/v1/me')
+      return new Response('profile failure omitted', { status: 503 })
+    assert.equal(String(url), 'https://api.kimi.com/coding/v1/usages')
     return Response.json({
       usages: {
         limit_7d: { usedRatio: 0.25, resetAt: '2026-10-01T00:00:00Z' },
@@ -70,7 +72,7 @@ test('Kimi Code usage sends the resolved key to the Kimi usages endpoint', async
       },
     ],
   })
-  assert.equal(calls, 1)
+  assert.equal(calls, 2, 'the optional profile failure does not hide usage')
 })
 
 test('MiniMax regions resolve subscription refs and forward cancellation', async () => {

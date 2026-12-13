@@ -832,3 +832,33 @@ test('a named Kimi limit is labelled the same on the settings card and in the di
   )
   for (const label of cardLabels) assert.ok(html.includes(`>${label}<`), label)
 })
+
+test('a Kimi wallet renders as a native badge credit row without an empty-state message', async () => {
+  const usage = await fetchKimiCodeUsage('key', (async (
+    url: string | URL | Request,
+  ) => {
+    if (url === 'https://api.kimi.com/coding/v1/me')
+      return new Response(null, { status: 404 })
+    return Response.json({
+      usages: {},
+      boosterWallet: {
+        status: 'STATUS_ACTIVE',
+        balance: { type: 'BOOSTER', amountLeft: 1200 },
+        monthlyChargeLimit: { currency: 'CNY' },
+      },
+    })
+  }) as typeof fetch)
+  const html = renderToStaticMarkup(
+    createElement(AccountWindows, {
+      windows: usage.windows!,
+      credits: usage.credits,
+      model: undefined,
+      provider: 'kimi-coding',
+      translate: (key) => en[key],
+      observedAt: Date.now(),
+    }),
+  )
+  assert.ok(html.includes('Extra Usage'))
+  assert.ok(html.includes('0.01 CNY'))
+  assert.ok(!html.includes(en.usageNoVisibleModels))
+})

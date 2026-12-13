@@ -10,7 +10,12 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { externalUsageWindowLabel } from '../src/client/ExternalUsageCards.js'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  ExternalUsageCredits,
+  externalUsageWindowLabel,
+} from '../src/client/ExternalUsageCards.js'
 import {
   magpieGatewayActionsVisible,
   magpieWindowPreview,
@@ -108,4 +113,21 @@ test('Magpie empty copy describes filtered percentage windows in both locales', 
     /displayable percentage quota windows/,
   )
   assert.match(zh.externalUsageMagpieEmpty, /百分比额度窗口/)
+})
+
+test('external cards render wallet credits with the shared native labels', () => {
+  const html = renderToStaticMarkup(
+    createElement(ExternalUsageCredits, {
+      credits: [{ label: 'Extra Usage', text: '0.01 CNY', kind: 'balance' }],
+      t: translator(en),
+    }),
+  )
+  assert.ok(html.includes('Extra Usage'))
+  assert.ok(html.includes('0.01 CNY'))
+  assert.equal(
+    renderToStaticMarkup(
+      createElement(ExternalUsageCredits, { credits: [], t: translator(en) }),
+    ),
+    '',
+  )
 })

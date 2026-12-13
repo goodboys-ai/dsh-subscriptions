@@ -85,11 +85,12 @@ test('OpenCode Go rejects a malformed response instead of showing empty quota', 
 
 test('Kimi Code usage maps present ratio pools and tolerates absent windows', async () => {
   const http = (async (url: string | URL | Request, init?: RequestInit) => {
-    assert.equal(url, 'https://api.kimi.com/coding/v1/usages')
     assert.equal(
       (init?.headers as Record<string, string>).authorization,
       'Bearer sk-kimi-secret',
     )
+    if (url === 'https://api.kimi.com/coding/v1/me') return Response.json({})
+    assert.equal(url, 'https://api.kimi.com/coding/v1/usages')
     return Response.json({
       usages: {
         limit_5h: { used_ratio: 0, reset_time: '2026-09-28T08:00:00Z' },
@@ -125,6 +126,164 @@ test('Kimi Code usage maps present ratio pools and tolerates absent windows', as
       },
     ],
   })
+})
+
+test('Kimi Code exposes plan and wallet, accepts numeric strings, and never clamps ratios', async () => {
+  const http = (async (url: string | URL | Request, init?: RequestInit) => {
+    assert.equal(
+      (init?.headers as Record<string, string>).authorization,
+      'Bearer key',
+    )
+    if (url === 'https://api.kimi.com/coding/v1/me')
+      return Response.json({ user_level_name: 'Allegretto' })
+    assert.equal(url, 'https://api.kimi.com/coding/v1/usages')
+    return Response.json({
+      usages: {
+        limit_5h: { used_ratio: '0.25' },
+        // Out-of-range strings stay invalid; they are not clamped to 100%.
+        limit_month_total: { used_ratio: '1.5' },
+        // The separate Code pool remains outside this change's scope.
+        limit_month_code: { used_ratio: '0.75' },
+      },
+      user: { membership: { level: 'Membership fallback' } },
+      boosterWallet: {
+        status: 'STATUS_ACTIVE',
+        balance: { type: 'BOOSTER', amountLeft: '1200' },
+        monthlyChargeLimit: { currency: 'CNY' },
+      },
+    })
+  }) as typeof fetch
+  assert.deepEqual(await fetchKimiCodeUsage('key', http), {
+    supported: true,
+    plan: 'Allegretto',
+    windows: [{ kind: 'session', usedPercent: 25 }],
+    credits: [{ label: 'Extra Usage', text: '0.01 CNY', kind: 'balance' }],
+  })
+})
+
+test('Kimi Code keeps valid usage and membership when the profile lookup fails', async () => {
+  for (const failure of [
+    () => new Response('sk-live-profile-secret', { status: 503 }),
+    () => new Response('not json'),
+    () => Promise.reject(new Error('sk-live-profile-secret')),
+  ]) {
+    const http = (async (url: string | URL | Request) => {
+      if (url === 'https://api.kimi.com/coding/v1/me') return failure()
+      return Response.json({
+        usages: { limit_7d: { usedRatio: '0.25' } },
+        user: { membership: { level: 'Membership' } },
+      })
+    }) as typeof fetch
+    const usage = await fetchKimiCodeUsage('key', http)
+    assert.equal(usage.plan, 'Membership')
+    assert.deepEqual(usage.windows, [
+      {
+        kind: 'weekly',
+        usedPercent: 25,
+        fixedWindow: true,
+        windowDurationMs: 604_800_000,
+      },
+    ])
+    assert.ok(!JSON.stringify(usage).includes('sk-live-profile-secret'))
+  }
+})
+
+test('Kimi Code optional profile lookup propagates cancellation', async () => {
+  const abort = new DOMException('profile cancelled', 'AbortError')
+  const controller = new AbortController()
+  let profileCalls = 0
+  const http = (async (url: string | URL | Request) => {
+    if (url === 'https://api.kimi.com/coding/v1/me') {
+      profileCalls += 1
+      controller.abort(abort)
+      throw abort
+    }
+    return Response.json({ usages: { limit_5h: { used_ratio: 0.25 } } })
+  }) as typeof fetch
+  await assert.rejects(
+    fetchKimiCodeUsage('key', http, controller.signal),
+    (error) => error === abort,
+  )
+  assert.equal(profileCalls, 1)
+
+  const alreadyAborted = new AbortController()
+  profileCalls = 0
+  const abortBeforeProfile = (async (url: string | URL | Request) => {
+    if (url === 'https://api.kimi.com/coding/v1/me') {
+      profileCalls += 1
+      return Response.json({ user_level_name: 'must not win' })
+    }
+    alreadyAborted.abort(new DOMException('stop', 'AbortError'))
+    return Response.json({ usages: { limit_5h: { used_ratio: 0.25 } } })
+  }) as typeof fetch
+  await assert.rejects(
+    fetchKimiCodeUsage('key', abortBeforeProfile, alreadyAborted.signal),
+    (error) => error instanceof Error && error.name === 'AbortError',
+  )
+  assert.equal(profileCalls, 0, 'an aborted signal skips the profile request')
+})
+
+test('Kimi numeric strings reject non-decimal ratio, reset, and wallet inputs', async () => {
+  const legacy = await fetchKimiCodeUsage('key', (async (
+    url: string | URL | Request,
+  ) => {
+    if (url === 'https://api.kimi.com/coding/v1/me')
+      return new Response(null, { status: 404 })
+    return Response.json({
+      usages: { limit_5h: { used_ratio: '0x1' } },
+      boosterWallet: {
+        status: 'STATUS_ACTIVE',
+        balance: { type: 'BOOSTER', amountLeft: '0x1' },
+      },
+    })
+  }) as typeof fetch)
+  assert.deepEqual(legacy.windows, [])
+  assert.equal(legacy.credits, undefined)
+
+  const modern = await fetchKimiCodeUsage('key', (async (
+    url: string | URL | Request,
+  ) => {
+    if (url === 'https://api.kimi.com/coding/v1/me')
+      return new Response(null, { status: 404 })
+    return Response.json({
+      limits: [
+        {
+          window: { duration: '300', timeUnit: 'MINUTE' },
+          detail: { limit: '100', used: '25', reset_in: '0x1' },
+        },
+      ],
+    })
+  }) as typeof fetch)
+  assert.deepEqual(modern.windows, [
+    { kind: 'session', usedPercent: 25, windowDurationMs: 18_000_000 },
+  ])
+})
+
+test('Kimi Extra Usage uses fixed-point amounts and rounds a positive sub-cent up', async () => {
+  for (const [amountLeft, expected] of [
+    [0, '0.00'],
+    [1200, '0.01'],
+    [19_000, '0.02'],
+    [12_340_000, '12.34'],
+  ] as const) {
+    const http = (async (url: string | URL | Request) => {
+      if (url === 'https://api.kimi.com/coding/v1/me')
+        return new Response(null, { status: 404 })
+      return Response.json({
+        usages: {},
+        boosterWallet: {
+          status: 'STATUS_ACTIVE',
+          balance: { type: 'BOOSTER', amountLeft },
+          monthlyChargeLimit: { currency: 'CNY' },
+        },
+      })
+    }) as typeof fetch
+    const usage = await fetchKimiCodeUsage('key', http)
+    assert.deepEqual(usage.windows, [])
+    assert.deepEqual(usage.credits, [
+      { label: 'Extra Usage', text: `${expected} CNY`, kind: 'balance' },
+    ])
+  }
 })
 
 test('Kimi official CLI shape: summary assumes weekly, explicit durations win', async () => {
