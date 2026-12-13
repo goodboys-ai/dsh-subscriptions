@@ -8,11 +8,11 @@
  * the current provider first and the default account (starred) first within
  * a provider. Model-scoped Antigravity usage follows the current model.
  *
- * Usage rides the `subscriptions-auth` usage endpoints on a slow
- * poll (the server shares its cache across UI surfaces); the current model
- * comes from ui-model-selection's `modelDirectories` service on a quicker
- * poll, since the host pushes nothing on a model switch. Renders nothing when
- * no connected provider reports usage.
+ * Usage rides the `subscriptions-auth` usage endpoints on a slow poll (the
+ * server shares its cache across UI surfaces). The composer polls
+ * `modelDirectories` for model switches; a subagent header receives the actual
+ * completed-turn route from chat history instead. Renders nothing when no
+ * connected provider reports usage.
  *
  * The collapsed pill reads only the default account — the same account
  * direct (non-pool) routes serve — so it stays one short segment even for a
@@ -100,6 +100,16 @@ export type SubscriptionUsageBadgeProps =
     Partial<PropsLocale<'settings.subscriptions'>> &
     /** Override the rotation cadence (tests only; the slot never passes it). */
     { rotationMs?: number }
+
+type BadgeProps = Pick<
+  SubscriptionUsageBadgeProps,
+  'rpc' | 'currentModel' | 't' | 'rotationMs'
+> & {
+  /** Render in the session header instead of the composer dock. */
+  headerPlacement?: boolean
+  /** Reactive route supplied by a subagent header when no model reader exists. */
+  selectedModel?: ModelSelection | undefined
+}
 
 /** One logged-in account's usage windows, as listed in the expanded dialog. */
 export interface AccountUsageDisplay {
@@ -513,7 +523,7 @@ export function compactSegment(
   return `${d.name} ${parts.join(' · ')}`
 }
 
-type ModelSelection = { provider: string; model: string }
+export type ModelSelection = { provider: string; model: string }
 
 export function currentDisplay(
   displays: readonly ProviderUsageDisplay[],
@@ -642,14 +652,18 @@ const STATS_DOCK_SELECTOR = markerSelector(
 export function SubscriptionUsageBadge({
   rpc,
   currentModel,
+  selectedModel,
   t,
   rotationMs,
-}: SubscriptionUsageBadgeProps) {
+  headerPlacement = false,
+}: BadgeProps) {
   const translate: Translate = t ?? fallbackTranslate
   const [displays, setDisplays] = useState<ProviderUsageDisplay[]>([])
-  const [selection, setSelection] = useState<ModelSelection | undefined>(
+  const [polledModel, setPolledModel] = useState<ModelSelection | undefined>(
     undefined,
   )
+  const pollModel = currentModel !== undefined && !headerPlacement
+  const selection = pollModel ? polledModel : selectedModel
   const [lastSubscription, setLastSubscription] = useState<
     ModelSelection | undefined
   >(undefined)
@@ -657,13 +671,14 @@ export function SubscriptionUsageBadge({
   const quotaMode = useQuotaDisplayMode()
   useQuotaClock()
   const current = selection?.provider
-  const badgeSelection = retainSubscriptionSelection(
-    lastSubscription,
-    selection,
-  )
+  // A child header follows its last aggregated route, including an unknown or
+  // non-subscription route; retention and rotation belong to the composer.
+  const badgeSelection = headerPlacement
+    ? selection
+    : retainSubscriptionSelection(lastSubscription, selection)
   const [open, setOpen] = useState(false)
   const [hover, setHover] = useState(false)
-  // Rotation tick for `always` mode; the interval runs only in that mode.
+  // Rotation tick for the composer's `always` mode; headers never rotate.
   const [rotation, setRotation] = useState(0)
   // The provider the pill showed when the dialog opened; an open dialog
   // keeps leading with it while the rotation keeps ticking underneath.
@@ -672,11 +687,11 @@ export function SubscriptionUsageBadge({
   const mountedRef = useRef(true)
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
-  // Always-rendered, invisible marker in the dock: locates the composer bar
-  // (and the host stats row inside it) even while the pill itself is portaled.
+  // Composer-only invisible marker locates the host stats row even while the
+  // pill itself is portaled. A header has no dock seat.
   const seatRef = useRef<HTMLSpanElement | null>(null)
   // The inject face may be re-evaluated (new callback identities) on
-  // re-render; the model poll mounts once and reads through this ref.
+  // re-render; the composer model poll reads through this ref.
   const currentRef = useRef(currentModel)
   currentRef.current = currentModel
   // Last-known-good windows per account (keyed `provider:accountKey`), kept
@@ -846,7 +861,7 @@ export function SubscriptionUsageBadge({
   }, [refresh, displayMode])
 
   useEffect(() => {
-    if (currentRef.current === undefined) return
+    if (!pollModel) return
     let cancelled = false
     let inflight = false
     const reload = (): void => {
@@ -860,7 +875,7 @@ export function SubscriptionUsageBadge({
             setLastSubscription((previous) =>
               retainSubscriptionSelection(previous, model),
             )
-            setSelection(model)
+            setPolledModel(model)
           },
           () => {
             /* keep the last known provider; the next tick retries */
@@ -876,7 +891,7 @@ export function SubscriptionUsageBadge({
       cancelled = true
       clearInterval(timer)
     }
-  }, [])
+  }, [pollModel])
 
   const pos = useSubscriptionAnchoredPosition({
     open,
@@ -911,7 +926,7 @@ export function SubscriptionUsageBadge({
   const [statsRow, setStatsRow] = useState<HTMLElement | null>(null)
   useEffect(() => {
     const seat = seatRef.current
-    if (seat === null) return
+    if (seat === null || headerPlacement) return
     const scope = statsScopeOf(seat)
     if (scope === null) return
     const find = (): HTMLElement | null =>
@@ -928,12 +943,12 @@ export function SubscriptionUsageBadge({
     return () => {
       observer.disconnect()
     }
-  }, [])
+  }, [headerPlacement])
 
   // `always` mode advances the rotation on its own cadence; other modes
   // never advance, so the pill never changes on its own.
   useEffect(() => {
-    if (displayMode !== 'always') return
+    if (displayMode !== 'always' || headerPlacement) return
     const interval =
       rotationMs !== undefined && Number.isFinite(rotationMs) && rotationMs > 0
         ? rotationMs
@@ -944,13 +959,16 @@ export function SubscriptionUsageBadge({
     return () => {
       clearInterval(timer)
     }
-  }, [displayMode, rotationMs])
+  }, [displayMode, rotationMs, headerPlacement])
 
-  const seat = <span ref={seatRef} style={styles.seat} aria-hidden />
+  const seat = headerPlacement ? null : (
+    <span ref={seatRef} style={styles.seat} aria-hidden />
+  )
   // `always` follows the live model, not the retained subscription: the
   // retention pins the pill in `recent`, which is what this mode escapes.
-  const collapsed =
-    displayMode === 'always'
+  const collapsed = headerPlacement
+    ? collapsedDisplays(displays, badgeSelection?.provider)
+    : displayMode === 'always'
       ? rotatingDisplay(displays, current, rotation)
       : collapsedDisplays(displays, badgeSelection?.provider)
   const visible = displayMode !== 'hidden' && collapsed.length > 0
@@ -963,8 +981,9 @@ export function SubscriptionUsageBadge({
 
   // Model scope only while the pill shows the current model's provider;
   // a rotated provider has no live model, so it reads at account level.
-  const pillModel =
-    displayMode === 'always'
+  const pillModel = headerPlacement
+    ? badgeSelection?.model
+    : displayMode === 'always'
       ? current === collapsed[0]?.provider
         ? selection?.model
         : undefined
@@ -974,19 +993,23 @@ export function SubscriptionUsageBadge({
   // badge shows (a retained subscription when the current model is not one).
   // In `always` mode the pill moves under the cursor, so an open dialog keeps
   // the provider that was showing when it opened instead of reordering live.
-  const dialogProvider =
-    open && displayMode === 'always' ? dialogLead : badgeSelection?.provider
-  const dialogModel =
-    open && displayMode === 'always'
+  const dialogProvider = headerPlacement
+    ? badgeSelection?.provider
+    : open && displayMode === 'always'
+      ? dialogLead
+      : badgeSelection?.provider
+  const dialogModel = headerPlacement
+    ? badgeSelection?.model
+    : open && displayMode === 'always'
       ? dialogLead === current
         ? selection?.model
         : undefined
       : badgeSelection?.model
   const expanded = expandedDisplays(displays, dialogProvider)
-  const currentDialogProvider = currentDisplay(
-    expanded,
-    dialogProvider,
-  )?.provider
+  const dialogModelProvider = currentDisplay(expanded, dialogProvider)?.provider
+  // A retained or rotated provider leads the dialog and owns its model-scope
+  // preview, but only the live route earns the current tag.
+  const currentTagProvider = currentDisplay(expanded, current)?.provider
   const title = translate('usageBadgeTitle')
 
   const toggle = (): void => {
@@ -1042,7 +1065,7 @@ export function SubscriptionUsageBadge({
                 <div style={styles.providerRow}>
                   <span style={styles.providerName}>
                     {d.name}
-                    {d.provider === currentDialogProvider && (
+                    {d.provider === currentTagProvider && (
                       <span style={styles.currentTag}>
                         {translate('usageBadgeCurrent')}
                       </span>
@@ -1073,7 +1096,7 @@ export function SubscriptionUsageBadge({
                       observedAt={account.observedAt}
                       stale={account.stale}
                       model={
-                        d.provider === currentDialogProvider
+                        d.provider === dialogModelProvider
                           ? dialogModel
                           : undefined
                       }
@@ -1090,6 +1113,7 @@ export function SubscriptionUsageBadge({
     </span>
   )
 
+  if (headerPlacement) return pill
   return (
     <>
       {seat}

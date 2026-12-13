@@ -45,6 +45,7 @@ const USAGE = {
   cachedContentTokenCount: 2,
   candidatesTokenCount: 7,
   thoughtsTokenCount: 1,
+  totalTokenCount: 18,
 }
 
 /** Fixture store: byte-identical round trips; actual image decoder tested separately in the host check. */
@@ -213,7 +214,8 @@ for (const transport of ['SSE', 'JSON'])
       assert.equal(result.finish.kind, 'stop')
       assert.deepEqual(result.usage, {
         inputTokens: 8,
-        outputTokens: 7,
+        outputTokens: 8,
+        totalTokens: 18,
         cacheReadTokens: 2,
         reasoningTokens: 1,
       })
@@ -320,7 +322,7 @@ test('multiple images and interleaved text across SSE frames preserve order, sig
     { thoughtSignature: 'image-signature' },
     {},
   ])
-  assert.equal(result.usage?.outputTokens, 7)
+  assert.equal(result.usage?.outputTokens, 8)
   assert.equal(
     store.saved.length,
     2,

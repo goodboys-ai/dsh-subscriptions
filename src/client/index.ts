@@ -39,6 +39,8 @@ import {
   createModelSelectionWatch,
   createSpeedLoader,
   createSpeedSetter,
+  fastDescriptionKey,
+  fastConfirmation,
   notifySpeedChanged,
 } from './SpeedSelect.js'
 import type {
@@ -49,6 +51,7 @@ import {
   SubscriptionUsageBadge,
   createCurrentModelReader,
 } from './SubscriptionUsageBadge.js'
+import { SubagentSubscriptionUsageBadge } from './SubagentSubscriptionUsageBadge.js'
 import type { SubscriptionUsageBadgeInjected } from './SubscriptionUsageBadge.js'
 import { en, zh } from './locales.js'
 import type { SubscriptionsKey } from './locales.js'
@@ -220,10 +223,26 @@ export function apply(ctx: ClientContext): void {
     ),
   )
 
+  // Addressed and listed child sessions cannot rely on modelDirectories.
+  // Their header reads the last aggregated completed-turn route; root sessions
+  // keep the composer badge above.
+  ctx.slots.inject('conversation.session.header.utilities', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.session.header.utilities',
+        id: 'subagent-subscription-usage',
+        order: 40,
+        locale: NS,
+        inject: () => ({ rpc: connection.rpc }),
+      },
+      SubagentSubscriptionUsageBadge,
+    ),
+  )
+
   // The /fast slash command offers the same Standard/Fast choice as a popup.
   // `available` is synchronous and sees only the session id, so the command
   // stays listed everywhere; `options` throws the friendly gate when the
-  // session's current model is not a fast-capable codex model (the same
+  // session's current model is not a fast-capable Codex or Claude model (the same
   // in-popup error posture the /model contribution uses for its guards).
   ctx.inject(['commandUi'], (scope: ClientContext) => {
     const command = scope.get('commandUi') as CommandUiContract
@@ -264,13 +283,20 @@ export function apply(ctx: ClientContext): void {
                   {
                     id: 'fast',
                     label: t('speedFast'),
-                    detail: t('speedFastDescription'),
+                    detail: t(fastDescriptionKey('fast', state.provider)),
                   },
                 ] as const
-              ).map((option) => ({
-                ...option,
-                active: option.id === state.tier,
-              }))
+              ).map((option) => {
+                const confirmation =
+                  option.id === 'fast'
+                    ? fastConfirmation(state.provider, t)
+                    : undefined
+                return {
+                  ...option,
+                  active: option.id === state.tier,
+                  ...(confirmation === undefined ? {} : { confirmation }),
+                }
+              })
             },
             onSelect: async (option, session) => {
               const wrote = await createSpeedSetter(

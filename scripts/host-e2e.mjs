@@ -332,6 +332,12 @@ async function checkUsageRpcs(cookies, accounts) {
       )
     }
   }
+  const kimi = await rpc(cookies, 'externalUsage', { source: 'kimi-code' })
+  if (kimi?.value?.plan !== 'Fixture Kimi Plan') {
+    wrong.push(
+      `externalUsage(kimi-code) should use the planned profile name → ${JSON.stringify(kimi)}`,
+    )
+  }
   const magpie = await rpc(cookies, 'externalUsage', { source: 'magpie' })
   const magpieProviders = magpie?.value?.providers ?? []
   if (

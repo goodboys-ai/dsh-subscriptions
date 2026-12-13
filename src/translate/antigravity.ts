@@ -408,9 +408,15 @@ export function mapAntigravityUsage(
   >,
 ): TokenUsage {
   const cached = metadata.cachedContentTokenCount ?? 0
+  const thoughts = metadata.thoughtsTokenCount ?? 0
   return {
     inputTokens: Math.max(0, (metadata.promptTokenCount ?? 0) - cached),
-    outputTokens: metadata.candidatesTokenCount ?? 0,
+    // Gemini reports candidates and thoughts separately; both are model output.
+    outputTokens: (metadata.candidatesTokenCount ?? 0) + thoughts,
+    // Preserve the exact full-call total, which may include tool-use prompt tokens.
+    ...(metadata.totalTokenCount !== undefined
+      ? { totalTokens: metadata.totalTokenCount }
+      : {}),
     ...(cached > 0 ? { cacheReadTokens: cached } : {}),
     ...(metadata.thoughtsTokenCount === undefined
       ? {}

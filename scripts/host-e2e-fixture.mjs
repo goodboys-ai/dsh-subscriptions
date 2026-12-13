@@ -203,6 +203,11 @@ export const FIXTURE_REQUESTS = {
     },
     required: true,
   },
+  'GET https://api.kimi.com/coding/v1/me': {
+    credential: ['authorization', 'Bearer fake-kimi-key'],
+    body: { user_level_name: 'Fixture Kimi Plan' },
+    required: true,
+  },
   'GET https://api.kimi.com/coding/v1/usages': {
     credential: ['authorization', 'Bearer fake-kimi-key'],
     body: {

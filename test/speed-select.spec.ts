@@ -6,7 +6,7 @@
  */
 import { describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Component, settle } from './component-harness.js'
+import { Component, nodes, settle, text } from './component-harness.js'
 import type { Node } from './component-harness.js'
 import {
   SpeedSelect,
@@ -15,8 +15,11 @@ import {
   createModelSelectionWatch,
   createSpeedLoader,
   createSpeedSetter,
+  fastDescriptionKey,
+  fastConfirmation,
   MODEL_DIRECTORY_POLL_INTERVAL_MS,
 } from '../src/client/SpeedSelect.js'
+import { en, zh } from '../src/client/locales.js'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   ModelDirectoriesLike,
@@ -233,14 +236,23 @@ describe('speed select load timing', { concurrency: false }, () => {
       visible: true,
       tier: 'fast',
       model: 'fast-model',
+      provider: 'codex',
     })
     current = { provider: 'codex', model: 'plain-model' }
     assert.deepEqual(await load(), { visible: false, tier: 'standard' })
     current = { provider: 'claude', model: 'fast-model' }
+    assert.deepEqual(await load(), {
+      visible: true,
+      tier: 'fast',
+      model: 'fast-model',
+      provider: 'claude',
+    })
+    current = { provider: 'grok', model: 'fast-model' }
     assert.deepEqual(await load(), { visible: false, tier: 'standard' })
     assert.deepEqual(requests, [
       { sessionId: 'child', model: 'fast-model' },
       { sessionId: 'child', model: 'plain-model' },
+      { sessionId: 'child', model: 'fast-model' },
       { sessionId: 'child' },
     ])
     assert.deepEqual(
@@ -285,7 +297,90 @@ describe('speed select load timing', { concurrency: false }, () => {
       { sessionId: 'session', tier: 'fast', model: 'fast-model' },
     ])
     current = { provider: 'claude', model: 'fast-model' }
-    assert.equal(await set('standard'), false)
+    assert.equal(await set('standard'), true)
+    current = { provider: 'grok', model: 'fast-model' }
+    assert.equal(await set('fast'), false)
+    assert.deepEqual(requests, [
+      { sessionId: 'session', tier: 'fast', model: 'fast-model' },
+      { sessionId: 'session', tier: 'standard', model: 'fast-model' },
+    ])
+  })
+
+  test('Claude fast copy names credits in both locales without changing Codex copy', () => {
+    const claude = fastDescriptionKey('fast', 'claude')
+    assert.equal(claude, 'speedFastDescriptionClaude')
+    assert.match(en[claude], /usage credits/)
+    assert.match(zh[claude], /usage credits/)
+    assert.match(en[claude], /entire context.*uncached/)
+    assert.match(zh[claude], /整段上下文.*未缓存/)
+    const confirmation = fastConfirmation('claude', (key) => en[key])
+    assert.match(confirmation?.description ?? '', /entire context.*uncached/)
+    assert.equal(confirmation?.confirmLabel, en.speedFastConfirm)
+    assert.equal(
+      fastConfirmation('codex', (key) => en[key]),
+      undefined,
+    )
+    assert.equal(fastDescriptionKey('fast', 'codex'), 'speedFastDescription')
+    assert.equal(
+      fastDescriptionKey('standard', 'claude'),
+      'speedStandardDescription',
+    )
+  })
+
+  test('re-selecting Claude Fast writes again to clear a refusal cooldown', async () => {
+    const uninstall = installWindow()
+    const previousDocument = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'document',
+    )
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { addEventListener() {}, removeEventListener() {} },
+    })
+    const writes: unknown[] = []
+    try {
+      const component = new Component(
+        () =>
+          SpeedSelect({
+            loadSpeed: async () => ({
+              visible: true,
+              tier: 'fast' as const,
+              model: 'claude-opus-5-5',
+              provider: 'claude',
+            }),
+            setSpeed: async (tier, model) => {
+              writes.push({ tier, model })
+              return true
+            },
+            watchModel: () => () => {},
+          } as SpeedSelectProps) as Node,
+      )
+      component.render()
+      await settle(component)
+      const trigger = nodes(component.tree).find(
+        (node) => node.props['aria-haspopup'] === 'menu',
+      )!
+      trigger.props.onClick()
+      await settle(component)
+      const fast = nodes(component.tree).find(
+        (node) =>
+          node.props.role === 'menuitemradio' &&
+          node.props['aria-checked'] === true,
+      )!
+      assert.match(text(fast), /usage credits/)
+      assert.match(text(fast), /entire context.*uncached/)
+      fast.props.onClick()
+      await settle(component)
+      assert.deepEqual(writes, [{ tier: 'fast', model: 'claude-opus-5-5' }])
+      component.unmount()
+    } finally {
+      if (previousDocument) {
+        Object.defineProperty(globalThis, 'document', previousDocument)
+      } else {
+        Reflect.deleteProperty(globalThis, 'document')
+      }
+      uninstall()
+    }
   })
 
   test('SpeedSelect retries a failed mount read, then stops', async () => {

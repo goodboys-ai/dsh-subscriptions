@@ -36,12 +36,15 @@ const {
   expandedDisplays,
   retainSubscriptionSelection,
   rotatingDisplay,
+  SubscriptionUsageBadge,
   usageBadgeIcon,
   groupUsageDisplays,
   loadBadgeRoster,
   usageOf,
 } = await import('../src/client/SubscriptionUsageBadge.js')
 css.deregister()
+const { latestSubagentSubscriptionModel, SubagentSubscriptionUsageBadge } =
+  await import('../src/client/SubagentSubscriptionUsageBadge.js')
 import type {
   ProviderUsageDisplay,
   UsageRosterEntry,
@@ -831,4 +834,141 @@ test('a named Kimi limit is labelled the same on the settings card and in the di
     }),
   )
   for (const label of cardLabels) assert.ok(html.includes(`>${label}<`), label)
+})
+
+test('a Kimi wallet renders as a native badge credit row without an empty-state message', async () => {
+  const usage = await fetchKimiCodeUsage('key', (async (
+    url: string | URL | Request,
+  ) => {
+    if (url === 'https://api.kimi.com/coding/v1/me')
+      return new Response(null, { status: 404 })
+    return Response.json({
+      usages: {},
+      boosterWallet: {
+        status: 'STATUS_ACTIVE',
+        balance: { type: 'BOOSTER', amountLeft: 1200 },
+        monthlyChargeLimit: { currency: 'CNY' },
+      },
+    })
+  }) as typeof fetch)
+  const html = renderToStaticMarkup(
+    createElement(AccountWindows, {
+      windows: usage.windows!,
+      credits: usage.credits,
+      model: undefined,
+      provider: 'kimi-coding',
+      translate: (key) => en[key],
+      observedAt: Date.now(),
+    }),
+  )
+  assert.ok(html.includes('Extra Usage'))
+  assert.ok(html.includes('0.01 CNY'))
+  assert.ok(!html.includes(en.usageNoVisibleModels))
+})
+
+function turnTail(anchorSeq: number, routes: unknown) {
+  return { kind: 'turn-tail', anchorSeq, data: { tokenUsage: { routes } } }
+}
+
+const previousRoute = { provider: 'claude', model: 'claude-opus-5-5' }
+const latestRoute = { provider: 'codex', model: 'gpt-test' }
+
+test('subagent route uses the last route of the highest-sequence tail regardless of node order', () => {
+  const nodes = [
+    turnTail(200, [previousRoute, latestRoute]),
+    { ...turnTail(300, [previousRoute]), kind: 'message' },
+    turnTail(100, [previousRoute]),
+  ]
+  assert.deepEqual(
+    latestSubagentSubscriptionModel({ nodes: { values: () => nodes } }),
+    latestRoute,
+  )
+})
+
+test('missing or empty subagent routes never fall back to an earlier route or turn', () => {
+  assert.equal(latestSubagentSubscriptionModel(null), undefined)
+  for (const routes of [
+    undefined,
+    [],
+    [previousRoute, { ...latestRoute, provider: '' }],
+    [previousRoute, { ...latestRoute, model: '' }],
+    [previousRoute, { provider: 'codex' }],
+    [previousRoute, { model: 'gpt-test' }],
+  ]) {
+    const nodes = [turnTail(1, [previousRoute]), turnTail(2, routes)]
+    assert.equal(
+      latestSubagentSubscriptionModel({ nodes: { values: () => nodes } }),
+      undefined,
+    )
+  }
+  assert.equal(
+    latestSubagentSubscriptionModel({
+      nodes: {
+        values: () => [
+          turnTail(1, [previousRoute]),
+          { kind: 'turn-tail', anchorSeq: 2, data: {} },
+        ],
+      },
+    }),
+    undefined,
+  )
+})
+
+function renderHeader(subagent: object | null | undefined, origin: string) {
+  const selections: unknown[] = []
+  let conversationCalls = 0
+  const props = {
+    sessionId: 'session',
+    useSession: (select: (snapshot: unknown) => unknown) =>
+      select({ subagent }),
+    useSessions: (select: (state: unknown) => unknown) =>
+      select({ byId: { session: { origin } } }),
+    useConversation: (select: (state: unknown) => unknown) => {
+      conversationCalls += 1
+      const chat = { nodes: { values: () => [turnTail(1, [latestRoute])] } }
+      const key = select({ views: new Map([['chat', chat]]) })
+      selections.push(key)
+      return key
+    },
+  } as unknown as Parameters<typeof SubagentSubscriptionUsageBadge>[0]
+  const html = renderToStaticMarkup(
+    createElement(SubagentSubscriptionUsageBadge, props),
+  )
+  return { html, selections, conversationCalls }
+}
+
+test('root headers return before subscribing to conversation on current and older hosts', () => {
+  for (const subagent of [null, undefined]) {
+    assert.deepEqual(renderHeader(subagent, 'root'), {
+      html: '',
+      selections: [],
+      conversationCalls: 0,
+    })
+  }
+})
+
+test('addressed and listed subagents subscribe with a stable primitive route selector', () => {
+  for (const result of [
+    renderHeader({}, 'root'),
+    renderHeader(undefined, 'subagent'),
+  ]) {
+    assert.equal(result.conversationCalls, 1)
+    assert.deepEqual(result.selections, [JSON.stringify(latestRoute)])
+  }
+})
+
+test('an invisible header reserves no seat while the composer keeps its locator', () => {
+  assert.equal(
+    renderToStaticMarkup(
+      createElement(SubscriptionUsageBadge, {
+        headerPlacement: true,
+        selectedModel: latestRoute,
+      }),
+    ),
+    '',
+  )
+  assert.match(
+    renderToStaticMarkup(createElement(SubscriptionUsageBadge, {})),
+    /<span[^>]*aria-hidden/,
+  )
 })

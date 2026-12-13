@@ -1,15 +1,31 @@
 /** Usage readers for subscriptions whose model adapters are built into DSH. */
 
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
-import type { ProviderUsage, UsageWindow } from './common.js'
+import type { ProviderUsage, UsageCredit, UsageWindow } from './common.js'
 import { parseProviderJson, readBoundedJson } from './common.js'
 
 type HttpFetch = typeof fetch
 
+const DECIMAL_STRING = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
+const KIMI_PROFILE_TIMEOUT_MS = 1500
+const MAX_DATE_MS = 8_640_000_000_000_000
+
+function safeTime(value: number | undefined): value is number {
+  return (
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    Math.abs(value) <= MAX_DATE_MS
+  )
+}
+
 function numeric(value: unknown): number | undefined {
-  const n =
-    typeof value === 'string' && value.trim() !== '' ? Number(value) : value
-  return typeof n === 'number' && Number.isFinite(n) ? n : undefined
+  if (typeof value === 'number')
+    return Number.isFinite(value) ? value : undefined
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!DECIMAL_STRING.test(trimmed)) return undefined
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function kimiReset(value: Record<string, unknown>): number | undefined {
@@ -19,7 +35,12 @@ function kimiReset(value: Record<string, unknown>): number | undefined {
   }
   for (const key of ['reset_in', 'resetIn', 'ttl', 'window']) {
     const seconds = numeric(value[key])
-    if (seconds !== undefined && seconds > 0) return Date.now() + seconds * 1000
+    if (seconds === undefined || seconds <= 0) continue
+    const milliseconds = seconds * 1000
+    if (!safeTime(milliseconds)) continue
+    const resetsAt = Date.now() + milliseconds
+    if (!safeTime(resetsAt)) continue
+    return resetsAt
   }
   return undefined
 }
@@ -50,14 +71,107 @@ async function getUsage(
   apiKey: string,
   http: HttpFetch,
   signal?: AbortSignal,
+  redirect?: RequestRedirect,
 ): Promise<unknown> {
   const response = await http(url, {
     headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
     ...(signal === undefined ? {} : { signal }),
+    ...(redirect === undefined ? {} : { redirect }),
   })
   if (!response.ok)
     throw new Error(`Usage endpoint returned HTTP ${response.status}`)
   return parseProviderJson(response, 'external usage')
+}
+
+/** Admit short, printable provider text without reflecting the caller's key. */
+function displayText(value: unknown, apiKey: string): string | undefined {
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cf}]/u.test(value))
+    return undefined
+  const trimmed = value.trim()
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 120 ||
+    (apiKey.length > 0 && trimmed.includes(apiKey))
+  )
+    return undefined
+  return trimmed
+}
+
+/** Convert Kimi's fixed-point Extra Usage wallet to the shared credit row. */
+function kimiWalletCredit(
+  body: Record<string, unknown>,
+  apiKey: string,
+): UsageCredit | undefined {
+  const wallet = record(body.boosterWallet)
+  if (
+    wallet === undefined ||
+    wallet.status === 'STATUS_DISABLED' ||
+    wallet.status === 'STATUS_FROZEN'
+  )
+    return undefined
+  const balance = record(wallet.balance)
+  if (balance?.type !== 'BOOSTER') return undefined
+  const fixed = numeric(balance.amountLeft) ?? numeric(balance.amount)
+  if (fixed === undefined) return undefined
+  const amount = fixed / 1_000_000
+  const rounded = amount > 0 && amount < 0.01 ? '0.01' : amount.toFixed(2)
+  const currency = displayText(
+    record(wallet.monthlyChargeLimit)?.currency,
+    apiKey,
+  )
+  return {
+    label: 'Extra Usage',
+    text: `${rounded}${currency === undefined ? '' : ` ${currency}`}`,
+    kind: 'balance',
+  }
+}
+
+/** Enrich valid windows; a failed profile lookup never discards them. */
+async function kimiUsageResult(
+  body: Record<string, unknown>,
+  windows: UsageWindow[],
+  apiKey: string,
+  http: HttpFetch,
+  signal?: AbortSignal,
+): Promise<ProviderUsage> {
+  const membership = record(record(body.user)?.membership)
+  let plan = displayText(membership?.level, apiKey) ?? 'Kimi Code'
+  signal?.throwIfAborted()
+  const profileTimeout = AbortSignal.timeout(KIMI_PROFILE_TIMEOUT_MS)
+  const profileSignal =
+    signal === undefined
+      ? profileTimeout
+      : AbortSignal.any([signal, profileTimeout])
+  try {
+    const raw = await getUsage(
+      'https://api.kimi.com/coding/v1/me',
+      apiKey,
+      http,
+      profileSignal,
+      'error',
+    )
+    profileTimeout.throwIfAborted()
+    signal?.throwIfAborted()
+    const me = record(raw)
+    plan = displayText(me?.user_level_name, apiKey) ?? plan
+  } catch (error) {
+    if (signal?.aborted === true) throw error
+    if (
+      !profileTimeout.aborted &&
+      error instanceof Error &&
+      error.name === 'AbortError'
+    )
+      throw error
+    // A local profile timeout, HTTP, transport and redacted JSON failures are
+    // optional-metadata failures. Parent cancellation still throws above.
+  }
+  const credit = kimiWalletCredit(body, apiKey)
+  return {
+    supported: true,
+    windows,
+    plan,
+    ...(credit === undefined ? {} : { credits: [credit] }),
+  }
 }
 
 /** Read the three account-wide OpenCode Go windows from its Go gateway. */
@@ -121,6 +235,7 @@ export async function fetchKimiCodeUsage(
       apiKey,
       http,
       signal,
+      'error',
     ),
   )
   if (body === undefined)
@@ -165,10 +280,11 @@ export async function fetchKimiCodeUsage(
           : unit.includes('SECOND')
             ? 1000
             : undefined
-    const durationMs =
+    const multiplied =
       duration === undefined || duration <= 0 || multiplier === undefined
         ? undefined
         : duration * multiplier
+    const durationMs = safeTime(multiplied) ? multiplied : undefined
     const kind =
       durationMs === 18_000_000
         ? 'session'
@@ -180,7 +296,10 @@ export async function fetchKimiCodeUsage(
             ? 'weekly'
             : 'other'
     const resetsAt = kimiReset(detail)
-    const scope = detail.name ?? detail.title ?? item.name ?? item.title
+    const scope = displayText(
+      detail.name ?? detail.title ?? item.name ?? item.title,
+      apiKey,
+    )
     // A vendor-declared span anchors the display marker at
     // min(reset − span, now); pace stays unverified (rolling semantics
     // are not established), so the assumed instant rides displayStartsAt.
@@ -192,14 +311,17 @@ export async function fetchKimiCodeUsage(
     // An anonymous `limits[]` entry gets no such assumption. Display only.
     const markerSpan =
       durationMs ?? (summary && kind === 'weekly' ? 604_800_000 : undefined)
-    const displayStart =
+    const displayStartTime =
       resetsAt !== undefined && markerSpan !== undefined
-        ? { displayStartsAt: Math.min(resetsAt - markerSpan, Date.now()) }
-        : {}
+        ? Math.min(resetsAt - markerSpan, Date.now())
+        : undefined
+    const displayStart = safeTime(displayStartTime)
+      ? { displayStartsAt: displayStartTime }
+      : {}
     modern.push({
       kind,
       usedPercent,
-      ...(typeof scope === 'string' ? { scope } : {}),
+      ...(scope === undefined ? {} : { scope }),
       ...(resetsAt === undefined ? {} : { resetsAt }),
       ...(durationMs === undefined ? {} : { windowDurationMs: durationMs }),
       // A whole seven-day bucket reset, not a rolling span, only where the
@@ -208,8 +330,7 @@ export async function fetchKimiCodeUsage(
       ...displayStart,
     })
   }
-  if (modern.length)
-    return { supported: true, windows: modern, plan: 'Kimi Code' }
+  if (modern.length) return kimiUsageResult(body, modern, apiKey, http, signal)
   const usages = record(body.usages)
   if (usages === undefined)
     throw new Error('Kimi Code usage response has no valid windows')
@@ -221,14 +342,8 @@ export async function fetchKimiCodeUsage(
     ['limit_month_total', 'other', 'Monthly'],
   ] as const) {
     const value = record(usages[field])
-    const ratio = value?.used_ratio ?? value?.usedRatio
-    if (
-      typeof ratio !== 'number' ||
-      !Number.isFinite(ratio) ||
-      ratio < 0 ||
-      ratio > 1
-    )
-      continue
+    const ratio = numeric(value?.used_ratio ?? value?.usedRatio)
+    if (ratio === undefined || ratio < 0 || ratio > 1) continue
     const resetsAt = resetTime(value?.reset_time ?? value?.resetAt)
     // The monthly total resets on the subscription's cycle, not the
     // calendar month; the display marker assumes ~30 days back. It only
@@ -248,7 +363,7 @@ export async function fetchKimiCodeUsage(
       ...monthlyDisplay,
     })
   }
-  return { supported: true, windows, plan: 'Kimi Code' }
+  return kimiUsageResult(body, windows, apiKey, http, signal)
 }
 
 /**

@@ -428,6 +428,138 @@ try {
       /已用 13%/,
     )
   }
+  // The header fixture uses real React/DOM and fixture hooks/RPCs, not a real
+  // host subagent. It proves component effects and placement without claiming
+  // host one-shot/continuable coverage.
+  await page.addInitScript(() => {
+    localStorage.setItem('dsh.subscriptions.usageBadgeMode', 'always')
+  })
+  await page.goto('http://subscription-usage.test/?header=1')
+  const header = page.locator('[data-header]')
+  const headerBadge = header.locator('.dsh-subscription-usage-pill')
+  await headerBadge.waitFor()
+  assert.match(await headerBadge.innerText(), /^Codex .*13%/)
+  assert.doesNotMatch(await headerBadge.innerText(), /99%/)
+  assert.equal(await header.locator('span[aria-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-root-header] button').count(), 0)
+  assert.equal(await page.locator('[data-composer-stats] button').count(), 0)
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.dataset.headerModelReads,
+    ),
+    undefined,
+  )
+  const initialRouteKey = await page.evaluate(
+    () => document.documentElement.dataset.headerRouteKey,
+  )
+  await page.getByRole('button', { name: 'Same route', exact: true }).click()
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.headerRouteKey),
+    initialRouteKey,
+  )
+  await page.getByRole('button', { name: 'Route grok', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[data-header] .dsh-subscription-usage-pill')
+      ?.textContent?.startsWith('Grok '),
+  )
+  await page.getByRole('button', { name: 'Route api', exact: true }).click()
+  await headerBadge.waitFor({ state: 'detached' })
+  assert.equal(
+    await header.locator('span[aria-hidden]').count(),
+    0,
+    'always mode must not retain or rotate a header route',
+  )
+  await page.getByRole('button', { name: 'Route grok', exact: true }).click()
+  await headerBadge.waitFor()
+  await page.getByRole('button', { name: 'Missing route', exact: true }).click()
+  await headerBadge.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Route magpie', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[data-header] .dsh-subscription-usage-pill')
+      ?.textContent?.startsWith('Fixture Provider (Magpie)'),
+  )
+  await page
+    .getByRole('button', { name: 'Route external', exact: true })
+    .click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[data-header] .dsh-subscription-usage-pill')
+      ?.textContent?.startsWith('OpenCode Go'),
+  )
+  await page.getByRole('button', { name: 'Route codex', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[data-header] .dsh-subscription-usage-pill')
+      ?.textContent?.startsWith('Codex '),
+  )
+  assert.match(await headerBadge.innerText(), /^Codex .*13%/)
+  assert.doesNotMatch(await headerBadge.innerText(), /99%/)
+  const collapsedScreenshot = process.env.SUBAGENT_USAGE_COLLAPSED_SCREENSHOT
+  if (collapsedScreenshot) {
+    await mkdir(dirname(collapsedScreenshot), { recursive: true })
+    await page.screenshot({ path: collapsedScreenshot, fullPage: true })
+  }
+  await headerBadge.click()
+  const headerPanel = page.getByRole('dialog', {
+    name: 'Provider usage',
+    exact: true,
+  })
+  await headerPanel.waitFor()
+  const codexSection = headerPanel.locator('section').first()
+  assert.match(await codexSection.innerText(), /^Codex/)
+  assert.match(await codexSection.innerText(), /13%/)
+  assert.match(await codexSection.innerText(), /99%/)
+  const subagentScreenshot = process.env.SUBAGENT_USAGE_SCREENSHOT
+  if (subagentScreenshot) {
+    await mkdir(dirname(subagentScreenshot), { recursive: true })
+    await page.screenshot({ path: subagentScreenshot, fullPage: true })
+  }
+  await page.keyboard.press('Escape')
+  await headerPanel.waitFor({ state: 'detached' })
+  await page
+    .getByRole('button', { name: 'Addressed only', exact: true })
+    .click()
+  await headerBadge.waitFor()
+  await page.getByRole('button', { name: 'Listed only', exact: true }).click()
+  await headerBadge.waitFor()
+  const beforeRootCalls = await page.evaluate(
+    () => document.documentElement.dataset.headerConversationCalls,
+  )
+  await page.getByRole('button', { name: 'Root identity', exact: true }).click()
+  await headerBadge.waitFor({ state: 'detached' })
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.dataset.headerConversationCalls,
+    ),
+    beforeRootCalls,
+  )
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.dataset.headerModelReads,
+    ),
+    undefined,
+  )
+  await page
+    .getByRole('button', { name: 'Addressed only', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Route codex', exact: true }).click()
+  await headerBadge.waitFor()
+  await page.setViewportSize({ width: 360, height: 720 })
+  assert.equal(
+    await header.evaluate((element) => element.scrollWidth <= innerWidth),
+    true,
+  )
+  const mobileScreenshot = process.env.SUBAGENT_USAGE_MOBILE_SCREENSHOT
+  if (mobileScreenshot) {
+    await mkdir(dirname(mobileScreenshot), { recursive: true })
+    await page.screenshot({ path: mobileScreenshot, fullPage: true })
+  }
+  await page.setViewportSize({ width: 900, height: 900 })
+  console.log(
+    '95%: real-DOM subagent header route, identity, no-poll/seat/portal/rotation, Magpie, external and default-account checks passed',
+  )
   // A dedicated real-DOM fixture verifies the RC2 fallback's geometry and
   // lifecycle, including anchor replacement while the dialog stays open.
   await page.addInitScript(() => {

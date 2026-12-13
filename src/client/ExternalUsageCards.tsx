@@ -3,6 +3,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   ProviderUsage,
   SubscriptionsSectionInjected,
+  UsageCredit,
   UsageWindow,
 } from './SubscriptionsSection.js'
 import { callSubscriptionsAuth } from './subscriptions-rpc.js'
@@ -13,6 +14,7 @@ import {
 } from './usage-badge-preferences.js'
 import { UsageMeter } from './UsageMeter.js'
 import { quotaText, useQuotaClock } from './quota-display.js'
+import { magpieCreditLabel } from './magpie-display.js'
 
 type Source = 'opencode-go' | 'kimi-code' | 'minimax' | 'minimax-cn'
 type Translate = SubscriptionsSectionInjected['t']
@@ -53,6 +55,23 @@ export function externalUsageWindowLabel(
   }
   const base = window.kind === 'session' ? t('usageSession') : t('usageWeekly')
   return named ? `${base} · ${window.scope}` : base
+}
+
+/** Balance rows match the native badge and other credential-backed cards. */
+export function ExternalUsageCredits({
+  credits,
+  t,
+}: {
+  credits?: readonly UsageCredit[] | undefined
+  t: Translate
+}) {
+  if (credits === undefined || credits.length === 0) return null
+  return credits.map((credit, index) => (
+    <div key={index} style={styles.usageMeta}>
+      <span style={styles.usageMetaLabel}>{magpieCreditLabel(t, credit)}</span>
+      <span style={styles.usageMetaValue}>{credit.text}</span>
+    </div>
+  ))
 }
 
 /** Quota cards for API-key providers already available through DSH itself. */
@@ -219,12 +238,14 @@ export function ExternalUsageCards({
                       {t('usageError', { message: errors[id] })}
                     </p>
                   )}
+                  <ExternalUsageCredits credits={snapshot?.credits} t={t} />
                   {snapshot !== undefined && snapshot.supported === false && (
                     <p style={styles.status}>{t('usageUnsupported')}</p>
                   )}
-                  {snapshot?.windows?.length === 0 && (
-                    <p style={styles.status}>{t('usageEmpty')}</p>
-                  )}
+                  {snapshot?.windows?.length === 0 &&
+                    (snapshot.credits?.length ?? 0) === 0 && (
+                      <p style={styles.status}>{t('usageEmpty')}</p>
+                    )}
                   {renderRows(snapshot?.windows ?? [])}
                 </div>
               </div>

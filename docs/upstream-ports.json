@@ -7,13 +7,13 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "a48f7407",
+    "sha": "f36de34aa00d68849c7dc7b3148607ec06f17085",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-11-30",
+  "updatedAt": "2026-12-13",
   "entries": [
     {
-      "upstream": "527f4d90",
+      "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
       "subject": "fix(codex): lower a saved \"ultra\" reasoning effort to \"max\" on the wire",
       "status": "ported",
       "area": "codex",
@@ -24,35 +24,35 @@
       "reason": "Codex answered HTTP 400 for a literal ultra; we sent the stored preference unchanged."
     },
     {
-      "upstream": "69ac9c37",
+      "upstream": "69ac9c379d30a89241094dc3cdd486b2b5e49e70",
       "subject": "ci: print OIDC claims and token-exchange result before publishing",
       "status": "not-applicable",
       "area": "release",
       "reason": "Fork's release.yml already owns publishing; this debug aid targets their workflow."
     },
     {
-      "upstream": "800a08f5",
+      "upstream": "800a08f53a09a86709a5210b398a7f65c2986c1e",
       "subject": "ci: let npm publish authenticate via OIDC",
       "status": "not-applicable",
       "area": "release",
       "reason": "Fork already publishes through OIDC trusted publishing since v0.1.0."
     },
     {
-      "upstream": "74f44a29",
+      "upstream": "74f44a29c0c6396686839a4aad1daabb31ea9000",
       "subject": "chore: release v0.9.8",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release line; the fork versions independently (see docs/compatibility.md)."
     },
     {
-      "upstream": "564be625",
+      "upstream": "564be6258f5452bf28feefa604e90806faacb8cb",
       "subject": "ci: publish releases from GitHub Actions with npm provenance",
       "status": "not-applicable",
       "area": "release",
       "reason": "Fork shipped its own release.yml with the same mechanism; see docs/compatibility.md step 5."
     },
     {
-      "upstream": "eb429662",
+      "upstream": "eb429662321a6acad3db5fa5f2a2fa67d5a344bf",
       "subject": "fix(claude): offload the oldest images before a request exceeds the 32MB limit (#136)",
       "status": "ported",
       "area": "claude",
@@ -70,7 +70,7 @@
       }
     },
     {
-      "upstream": "b0c6220a",
+      "upstream": "b0c6220a0eff18144226a3ea0ac55575cc036e59",
       "subject": "feat(codex): add guarded manual reset redemption",
       "status": "ported",
       "area": "codex",
@@ -82,7 +82,7 @@
       "reason": "New capability; reimplemented on our rewritten subscription section, with the guard re-keyed on the resolved account."
     },
     {
-      "upstream": "53577040",
+      "upstream": "53577040b106d79faaf060d5921056f5c461847e",
       "subject": "fix(settings): polish reset disclosure and remove server diagnostic",
       "status": "ported",
       "area": "codex",
@@ -93,7 +93,7 @@
       "reason": "Part of the reset-credit series; only the UI half applies to us."
     },
     {
-      "upstream": "d7a7f752",
+      "upstream": "d7a7f752d60fbd3fe76b289b029300da3cbfd09e",
       "subject": "fix(settings): use a subtle chevron for reset credits",
       "status": "ported",
       "area": "codex",
@@ -104,7 +104,7 @@
       "reason": "Part of the reset-credit series."
     },
     {
-      "upstream": "9c0ae036",
+      "upstream": "9c0ae036f96300aa5700ec8de946756e3f33d0ba",
       "subject": "feat(settings): make Codex reset credits collapsible",
       "status": "ported",
       "area": "codex",
@@ -115,7 +115,7 @@
       "reason": "Part of the reset-credit series."
     },
     {
-      "upstream": "62453f2f",
+      "upstream": "62453f2f24a63cb34f99a5ba5166bac04234de73",
       "subject": "feat(codex): display available reset credits and expirations",
       "status": "ported",
       "area": "codex",
@@ -126,7 +126,7 @@
       "reason": "Part of the reset-credit series."
     },
     {
-      "upstream": "0c65c7d0",
+      "upstream": "0c65c7d0437fc3e31c237b5ec598bd12f1bd6b80",
       "subject": "Drop Codex \"ultra\" from discovered reasoning efforts",
       "status": "ported",
       "area": "codex",
@@ -137,7 +137,7 @@
       "reason": "Paired with the wire mapping; discovery alone would leave saved ultra reaching the backend."
     },
     {
-      "upstream": "c5cc37fe",
+      "upstream": "c5cc37fe7ac431dd3dad0821857573b5ac1e7d5b",
       "subject": "fix: support DSH 0.2.0-rc.2 and harden provider routing",
       "status": "ported",
       "area": "routing",
@@ -149,7 +149,7 @@
       "forkCommits": ["6aaeac9b"]
     },
     {
-      "upstream": "8a80d4e4",
+      "upstream": "8a80d4e412db1aada0ac43bd02c7e00e4bafa58c",
       "subject": "docs(claude): qualify cache TTL costs and interoperability",
       "status": "ported",
       "area": "claude",
@@ -160,14 +160,14 @@
       "reason": "Documents the same TTL setting; travels with the feature."
     },
     {
-      "upstream": "867136be",
+      "upstream": "867136bef94819d1d09061107f902f06562fbe1c",
       "subject": "Admit DSH 0.2.0-rc.2 in peer ranges",
       "status": "not-applicable",
       "area": "release",
       "reason": "Our bounded range >=0.1.7-rc.2 <0.3.0-0 already admits it; see docs/compatibility.md."
     },
     {
-      "upstream": "f2622e49",
+      "upstream": "f2622e49845d446c192acf6eb8f0e5f4910f7fa1",
       "subject": "feat(claude): make the prompt-cache TTL configurable (5m or 1h)",
       "status": "ported",
       "area": "claude",
@@ -178,21 +178,21 @@
       "reason": "Cost control for cache writes. Default 5m keeps the previous wire bytes unchanged."
     },
     {
-      "upstream": "f359301e",
+      "upstream": "f359301e631e94f432167d92418a4f7e9d99a527",
       "subject": "perf: serve cached model catalogs and refresh hourly",
       "status": "pending",
       "area": "performance",
       "reason": "Changes when the model list refreshes; needs a maintainer decision because it alters freshness semantics on our rewritten catalog path."
     },
     {
-      "upstream": "a85fb93a",
+      "upstream": "a85fb93acc1ca467beca396175b38278a657ae43",
       "subject": "fix: apply subscription names to model picker groups",
       "status": "pending",
       "area": "settings",
       "reason": "Depends on upstream's displayName field, which our fork's preference validator does not carry. Needs the field decision first."
     },
     {
-      "upstream": "080450d0",
+      "upstream": "080450d0cfaf84bbe65a76b2518aea374d16e2f4",
       "subject": "style: align subscription controls and usage popover with native UI",
       "status": "ported",
       "area": "ui",
@@ -203,42 +203,42 @@
       "reason": "Restyled on our rewritten components. Deviation: color-scheme is left to the host, because our scoped rules outrank :root and would pin native controls light in a dark theme."
     },
     {
-      "upstream": "998cea06",
+      "upstream": "998cea066ec0a131cde6944d127d1e11da7911f4",
       "subject": "feat: add subscription and model display names",
       "status": "pending",
       "area": "settings",
       "reason": "Collides with this fork's own localized plugin naming; needs a maintainer decision before adopting."
     },
     {
-      "upstream": "d8ab13e9",
+      "upstream": "d8ab13e91fd6747e419a1f5e965bce42bdfc3ad8",
       "subject": "chore: release v0.9.6",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release line."
     },
     {
-      "upstream": "f6e1b3f1",
+      "upstream": "f6e1b3f177bd6c9dcb09bbbe7649dbbb0d6b92ab",
       "subject": "feat(settings): show the CLI version Codex and Claude present",
       "status": "already-covered",
       "area": "settings",
       "reason": "Behaviour ported before this ledger existed. The fork commit is not a descendant of the upstream sha, which is exactly the case this ledger makes visible."
     },
     {
-      "upstream": "9930c5ee",
+      "upstream": "9930c5ee5e3fa239db9031f47a0f6f30f7ffc443",
       "subject": "test: tolerate the hourly refresh landing a few minutes past the hour",
       "status": "not-applicable",
       "area": "performance",
       "reason": "Hardens the schedule assertion belonging to f359301e: each run is scheduled an hour after the previous one finishes, and that run does file I/O a fixed settle budget cannot bound. This fork has not taken the hourly refresh — f359301e stays open below — so it has no schedule to harden."
     },
     {
-      "upstream": "9e90ef87",
+      "upstream": "9e90ef8711b91da0b53ce9bd48824cc3637b3028",
       "subject": "chore: release v0.9.9",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release line; the fork versions independently (see docs/compatibility.md)."
     },
     {
-      "upstream": "094f2b0a",
+      "upstream": "094f2b0ab6479a5a63fd93a640d37adc17d73770",
       "subject": "fix(catalog-store): retry rename on Windows share-mode errors and cover concurrent saves (#129)",
       "status": "ported",
       "area": "catalog",
@@ -249,7 +249,7 @@
       "reason": "Split, not cherry-picked. The concurrent-save half was already covered here: 3987969 serializes catalog mutations per path and test/catalog-store.spec.ts proves overlapping account saves cannot drop a sibling snapshot, so upstream's regression test is not ported. The bounded rename retry on EPERM/EBUSY/EACCES is, with one deviation: it runs on Windows only, because on POSIX those codes are real failures and retrying would delay surfacing them by about 300 ms."
     },
     {
-      "upstream": "fafd737c",
+      "upstream": "fafd737c5bf7ff30a44d32814e89e8f384b9613c",
       "subject": "fix(pool): report the real cause of an exhausted pool instead of a synthetic RATE_LIMIT (#139)",
       "status": "ported",
       "area": "pool",
@@ -261,7 +261,7 @@
       "reason": "Split, and the fork's reporting half goes further than upstream: 7aee561 returns a lone non-quota member failure as that same error, keeping its code, status, and cause, and reports RATE_LIMIT only when every failure really is a quota or rate limit; 441ff75 keeps the pool's earliest scoped recovery on it. e75b7c6 ports the other two halves: the terminal exhaustion now reaches onWarn, so dsh.log records the exhaustion that ends a failover, and a forced usage refresh from Settings clears that account's pool cooldowns. Two user actions force a refresh, the Refresh button and the re-check that follows a reset-credit redemption attempt, whether or not the redemption succeeded; no background poll does. The cooldown clears even when the re-check itself fails."
     },
     {
-      "upstream": "dd3ff272",
+      "upstream": "dd3ff272be5156cea915a7fcb68307ba0b2a1aa3",
       "subject": "feat(settings): choose the Claude prompt-cache TTL from the manage dialog",
       "status": "ported",
       "area": "claude",
@@ -274,7 +274,7 @@
       "reason": "e3fcd52 ported the config-level TTL; 9045486 adds the Manage dialog's Prompt cache lifetime picker on this fork's rewritten dialog. The choice is a Claude-only provider preference, promptCacheTtl, not a per-account one; the adapter re-reads it on every request, so a save applies from the next turn, and compaction and session-title requests stay at five minutes. 733c682 makes a models-only Save take the TTL from the freshly re-read settings instead of writing back the value the model editor loaded."
     },
     {
-      "upstream": "8862e454",
+      "upstream": "8862e45454de42169c554b64ea730aea8f2464e4",
       "subject": "fix(settings): name the empty provider state instead of an empty model filter（issue #147）",
       "status": "ported",
       "area": "settings",
@@ -286,7 +286,7 @@
       "reason": "Reimplemented on the fork's editor using the 6ea68cb final tree. Saved visibility and subagent-speed ids remain rows; account-neutral Cursor keeps generic empty-catalog copy."
     },
     {
-      "upstream": "0b8631ae",
+      "upstream": "0b8631ae6f5409e8d507861a4c719378347f740b",
       "subject": "fix(antigravity): Gemini 4 也要 thought_signature，重放外部工具调用不再 400（issue #148）",
       "status": "ported",
       "area": "antigravity",
@@ -297,7 +297,7 @@
       "reason": "Uses the 3652179 final Gemini 3/4 boundary rather than the original broader predicate; signed replay remains scoped to the originating provider and model."
     },
     {
-      "upstream": "62105ed5",
+      "upstream": "62105ed5725a73fe98a0f3c4c7e21eba588a1932",
       "subject": "test(antigravity): pin the case fold, the version boundary and the trim",
       "status": "ported",
       "area": "antigravity",
@@ -308,56 +308,56 @@
       "reason": "Includes the final merge's signed Gemini 4 cross-provider and cross-model replay coverage."
     },
     {
-      "upstream": "f35b3b7b",
+      "upstream": "f35b3b7b70f57e68250dcd7cd250ff2574afe39b",
       "subject": "fix: support DSH 0.2.1-rc.2",
       "status": "already-covered",
       "area": "host",
       "reason": "WebRuntime provider overrides were independently adapted in 553b93bb. The fork retains its bounded peer policy rather than upstream's enumerated ranges."
     },
     {
-      "upstream": "e1d3f427",
+      "upstream": "e1d3f427ad92dcae20479a7c7b96ce9cbd61bcaa",
       "subject": "fix: keep the 0.2.1 alpha ranges this PR replaces",
       "status": "not-applicable",
       "area": "release",
       "reason": "The fork's independent bounded range already admits 0.2.x prereleases; upstream's enumeration repair does not apply."
     },
     {
-      "upstream": "b2a09a09",
+      "upstream": "b2a09a09c04283c375b1cea7bef9694d661d9fed",
       "subject": "fix(claude): advertise the current generation's 1M context and 128K output",
       "status": "not-applicable",
       "area": "claude",
       "reason": "Upstream reverted this change in 0bd56951; absorbing only the superseded limits would resurrect known-broken metadata."
     },
     {
-      "upstream": "0bd56951",
+      "upstream": "0bd569516c1533b5ae2a48a82b05a577364ce9c3",
       "subject": "Revert \"fix(claude): advertise the current generation's 1M context and 128K output\"",
       "status": "already-covered",
       "area": "claude",
       "reason": "The fork still uses the reverted 200K context and 32K output fallback and never adopted the superseded limits."
     },
     {
-      "upstream": "8af1cad6",
+      "upstream": "8af1cad6bc1566ee1b696a6125dc6312e88e920e",
       "subject": "fix(lock): resolve the host graph against 0.2.1-rc.2, not 0.2.0-rc.2",
       "status": "not-applicable",
       "area": "release",
       "reason": "The fork's lockfile does not contain upstream's mixed host graph; development dependencies remain pinned at its own window floor."
     },
     {
-      "upstream": "bfaa9416",
+      "upstream": "bfaa9416772b6e3051480c07428f64d9fe53ec3c",
       "subject": "fix(peers): keep the cordis/schemastery floors and admit the 0.2.1 alphas",
       "status": "not-applicable",
       "area": "release",
       "reason": "The fork does not use upstream's prerelease peer enumeration; its bounded ranges already admit these hosts without moving cordis or schemastery floors."
     },
     {
-      "upstream": "7bfd30a8",
+      "upstream": "7bfd30a8b8a300256558eb1260c824cb223d509b",
       "subject": "test: type the WebRuntime fixture as WebRuntimeConfig",
       "status": "not-applicable",
       "area": "host",
       "reason": "The fork has no autoSelectConfig fixture; its independently typed WebRuntime fixture already checks the adapted provider-override path."
     },
     {
-      "upstream": "aedf8592",
+      "upstream": "aedf859215481e8219ae2702e56ee66160dd4573",
       "subject": "docs: clarify DSH compatibility check precedence",
       "status": "ported",
       "area": "release",
@@ -368,7 +368,7 @@
       "reason": "Documents that engines.dsh takes precedence when declared, while this package's DSH peers determine loading and cordis/schemastery do not participate."
     },
     {
-      "upstream": "d73a2949",
+      "upstream": "d73a294906b75390526259717eb5f1d33febb09f",
       "subject": "feat(codex): configure per-model default speed for subagents",
       "status": "ported",
       "area": "codex",
@@ -381,28 +381,28 @@
       "reason": "Adds persisted Codex-only defaults, explicit child overrides, durable agent-origin lookup, current capability gates, and saved-only editor rows while preserving the fork's SpeedSelect retry/watch behavior."
     },
     {
-      "upstream": "a5b01068",
+      "upstream": "a5b01068b7f0c0cdb6f38bafe700c345fdfee4ba",
       "subject": "chore: release v0.9.10",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release line; the fork versions and publishes independently."
     },
     {
-      "upstream": "12bb37dd",
+      "upstream": "12bb37dd1862680ac8b936a2a7d49ee19c890544",
       "subject": "fix: accept DSH 0.2.1-rc.3 in peer dependency ranges",
       "status": "not-applicable",
       "area": "release",
       "reason": "The existing bounded peer range already admits 0.2.1-rc.3; support remains limited to the gated window."
     },
     {
-      "upstream": "7639ed99",
+      "upstream": "7639ed9958a9a1c4159faa1f4e6e15e9ede60b7d",
       "subject": "chore: release v0.9.11",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release line; no fork source or compatibility change is required."
     },
     {
-      "upstream": "1eb254ba",
+      "upstream": "1eb254ba4b608a99d3ffa602aba1a79d471046a5",
       "subject": "fix: filter Google usage windows by visible models",
       "status": "ported",
       "area": "antigravity",
@@ -415,14 +415,14 @@
       "reason": "Filters only Antigravity model-scoped windows, preserves account-wide data and other providers, and refreshes status after Manage closes so cached raw quotas re-filter without a quota refetch."
     },
     {
-      "upstream": "b8023110",
+      "upstream": "b8023110864494acefc6f5963c2a197d85dda20c",
       "subject": "fix: simplify DSH prerelease compatibility and release v0.9.12",
       "status": "not-applicable",
       "area": "release",
       "reason": "Combines an upstream release with an unbounded peer policy; the fork deliberately retains its independently gated bounded window."
     },
     {
-      "upstream": "764d6d60",
+      "upstream": "764d6d60bc34d2d3e0d42966df498636042df296",
       "subject": "fix: filter Google quotas in subscription usage dialog",
       "status": "ported",
       "area": "antigravity",
@@ -434,7 +434,7 @@
       "reason": "Applies the existing visible-model filter to each dialog account without mutating raw cached windows, including empty selections and recovery after failed usage refreshes."
     },
     {
-      "upstream": "be350cd7",
+      "upstream": "be350cd7845847b487b5ec29581452c906f4b19d",
       "subject": "fix: skip exhausted subscription accounts and warn on depleted quota",
       "status": "ported",
       "area": "pool",
@@ -447,7 +447,7 @@
       "reason": "Both strategies exclude known exhausted members before selection and paid fallback, retain urgency for near-full accounts, and add bilingual Codex exhaustion guidance without weakening failure cooldowns."
     },
     {
-      "upstream": "fde9a6d6",
+      "upstream": "fde9a6d6cd8cbd5cc265faedc1b8e4228b653501",
       "subject": "fix(grok): order CLI catalog reasoning efforts weakest-first",
       "status": "ported",
       "area": "grok",
@@ -458,7 +458,7 @@
       "reason": "Sorts known efforts weakest-first with stable unknown-id ordering and no object-prototype lookups."
     },
     {
-      "upstream": "493aa796",
+      "upstream": "493aa796dd8352ddd5aad2252431dc5688882fbf",
       "subject": "docs: list a sidebar model-icon companion under Related plugins",
       "status": "ported",
       "area": "docs",
@@ -469,7 +469,7 @@
       "reason": "Refreshes the final upstream bilingual README snapshot, including the sidebar companion entry."
     },
     {
-      "upstream": "faca32c3",
+      "upstream": "faca32c3c68ad9e1c39a735de942702274e77539",
       "subject": "fix(pool): switch members on an empty completion without a cooldown",
       "status": "ported",
       "area": "pool",
@@ -480,7 +480,7 @@
       "reason": "Converts initial error finishes into failover even after leading usage, leaves empty members immediately retryable, and suppresses unrelated recovery waits."
     },
     {
-      "upstream": "c8a81487",
+      "upstream": "c8a8148731d9931f3ceda5748f7b1afe769854a0",
       "subject": "fix: remember composer speed per model across switches and restarts",
       "status": "ported",
       "area": "codex",
@@ -493,7 +493,7 @@
       "reason": "Adds durable per-model composer choices and stale-selection guards while retaining the fork's model watch, bounded mount retries, and legacy session-only behavior."
     },
     {
-      "upstream": "f5348e5b",
+      "upstream": "f5348e5b5ac6df7f0e3e24ed717a2302ff82ff1c",
       "subject": "feat(pool): normalize burn rate urgency across multi-tier quota windows",
       "status": "ported",
       "area": "pool",
@@ -504,7 +504,7 @@
       "reason": "Includes the normalized scoring concept only in its final opt-in form after 43843476, leaving the default absolute burn-rate strategy unchanged."
     },
     {
-      "upstream": "5d89c40e",
+      "upstream": "5d89c40edba000a131fe83407ed47be12e464538",
       "subject": "Merge pull request #142 from Mintapril/fix/grok-effort-ascending-order",
       "status": "ported",
       "area": "grok",
@@ -512,7 +512,7 @@
       "reason": "Merge-only integration of fde9a6d6; no additional behavior remains to port."
     },
     {
-      "upstream": "38fcb061",
+      "upstream": "38fcb06151ef2f61db26090e7fa0508407f5bd67",
       "subject": "fix(antigravity): persist generated images and preserve image-only responses",
       "status": "ported",
       "area": "antigravity",
@@ -524,7 +524,7 @@
       "reason": "Persists final images before host emission, preserves ordering, signatures, replay and usage, and keeps validation or storage failures outside account cooldowns."
     },
     {
-      "upstream": "fa7559c2",
+      "upstream": "fa7559c27c3fbd3bc792c0084bd6f6238c59b711",
       "subject": "Merge current main into PR #163 and reconcile pool documentation",
       "status": "ported",
       "area": "pool",
@@ -532,7 +532,7 @@
       "reason": "Merge-only reconciliation covered by the final empty-response behavior and upstream README snapshot."
     },
     {
-      "upstream": "8fe2984a",
+      "upstream": "8fe2984a0955a99ad5bc3c830d2f134802c43595",
       "subject": "Merge main into #145 and clarify host catalog use in both READMEs",
       "status": "ported",
       "area": "docs",
@@ -540,7 +540,7 @@
       "reason": "Merge-only documentation integration covered by the final bilingual README snapshot."
     },
     {
-      "upstream": "14da5e4e",
+      "upstream": "14da5e4e2dd7572f64ab170f255fd6a096beae8e",
       "subject": "Integrate #162 with stale-selection guards and BOM-safe speed settings",
       "status": "ported",
       "area": "codex",
@@ -548,7 +548,7 @@
       "reason": "Integration-only combination covered by the model-bound Speed and shared BOM parser implementations."
     },
     {
-      "upstream": "2c396189",
+      "upstream": "2c39618996c9dee4557adc577ac577ff9afdccce",
       "subject": "Accept a leading UTF-8 BOM in subscription JSON stores (#185)",
       "status": "ported",
       "area": "storage",
@@ -559,7 +559,7 @@
       "reason": "Uses one BOM-tolerant parser for auth, provider settings, model defaults, model speeds, and catalog caches; the retired proxy store is not applicable."
     },
     {
-      "upstream": "27148c03",
+      "upstream": "27148c039eff29766f14fee07b7249f1f6f32027",
       "subject": "Honor valid Codex stream retry hints through pool cooldown (#185)",
       "status": "ported",
       "area": "codex",
@@ -571,7 +571,7 @@
       "reason": "Parses nested and flat Responses retry metadata and propagates valid delays through Codex cooldowns while preserving provider-text redaction."
     },
     {
-      "upstream": "07e9722e",
+      "upstream": "07e9722ebceae98943a4fe479a3c2d471d2bae46",
       "subject": "Correct conflicting Gemini display labels without creating model IDs (#165)",
       "status": "ported",
       "area": "antigravity",
@@ -582,7 +582,7 @@
       "reason": "Corrects stale labels only when the wire enum and existing catalog ID agree, preserving all service IDs and unrelated labels."
     },
     {
-      "upstream": "9210a4cf",
+      "upstream": "9210a4cfe5007f4a6fa033dc3cdecd75b7ff561a",
       "subject": "Merge pull request #191 from V1ki/review/145-sidebar-docs",
       "status": "ported",
       "area": "docs",
@@ -590,7 +590,7 @@
       "reason": "Merge-only integration covered by 493aa796 and the final README snapshots."
     },
     {
-      "upstream": "be301211",
+      "upstream": "be3012110e91e855f0d827bd6ac33d41e7f7b55d",
       "subject": "Merge pull request #192 from V1ki/review/163-empty-response",
       "status": "ported",
       "area": "pool",
@@ -598,7 +598,7 @@
       "reason": "Merge-only integration covered by faca32c3 and the final pool regressions."
     },
     {
-      "upstream": "732aeba5",
+      "upstream": "732aeba59f0be476b3dc732883afe3bc7f1cd061",
       "subject": "Merge pull request #193 from V1ki/review/162-model-speed",
       "status": "ported",
       "area": "codex",
@@ -606,7 +606,7 @@
       "reason": "Merge-only integration covered by c8a81487 and the final Speed tests."
     },
     {
-      "upstream": "53cdee13",
+      "upstream": "53cdee135cb25f2c3cc121ab22803a6bc2af7b7d",
       "subject": "Merge pull request #194 from V1ki/review/185-storage-bom",
       "status": "ported",
       "area": "storage",
@@ -614,7 +614,7 @@
       "reason": "Merge-only integration covered by 2c396189 and the shared parser tests."
     },
     {
-      "upstream": "b94f7502",
+      "upstream": "b94f750230892f410a2a8b743f007643d2de26a2",
       "subject": "Merge pull request #195 from V1ki/review/185-retry-after",
       "status": "ported",
       "area": "codex",
@@ -622,7 +622,7 @@
       "reason": "Merge-only integration covered by 27148c03 and the cooldown regressions."
     },
     {
-      "upstream": "20132667",
+      "upstream": "20132667dc4d768f2193cc1590ad189e6c255cf4",
       "subject": "Merge pull request #196 from V1ki/review/165-model-names",
       "status": "ported",
       "area": "antigravity",
@@ -630,7 +630,7 @@
       "reason": "Merge-only integration covered by 07e9722e and the catalog-name tests."
     },
     {
-      "upstream": "979675c1",
+      "upstream": "979675c1830379e5c2931a030dbf94d25d37a128",
       "subject": "Merge commit 'refs/turn137/main' into HEAD",
       "status": "ported",
       "area": "upstream",
@@ -638,7 +638,7 @@
       "reason": "Branch-integration commit; its constituent fixes are individually classified and included in 1729bed."
     },
     {
-      "upstream": "5b21b9c9",
+      "upstream": "5b21b9c9eb41d5330fe7901e7e22ef789c4d5832",
       "subject": "Merge commit 'refs/turn137/main' into HEAD",
       "status": "ported",
       "area": "upstream",
@@ -646,7 +646,7 @@
       "reason": "Second branch-integration commit with no additional diff beyond the individually ported fixes."
     },
     {
-      "upstream": "7bc7fa6b",
+      "upstream": "7bc7fa6b894994d69b67be54a3e9f36c6bd1bb3c",
       "subject": "Keep intermediate Antigravity images out of answers and replay",
       "status": "ported",
       "area": "antigravity",
@@ -657,7 +657,7 @@
       "reason": "Skips thought-marked inline sketches without saving or replaying them and still returns EMPTY_RESPONSE when no final content exists."
     },
     {
-      "upstream": "43843476",
+      "upstream": "43843476b802cf336e8de83d0fcfb0a2071f6cc7",
       "subject": "Make normalized quota pacing opt-in and use reported window lengths",
       "status": "ported",
       "area": "pool",
@@ -669,7 +669,7 @@
       "reason": "Adds quota_normalized using the fork's windowDurationMs telemetry and remaining-fraction fallback, while keeping quota_aware as the default and preserving all exhaustion guards."
     },
     {
-      "upstream": "cac7bb3f",
+      "upstream": "cac7bb3f4eaa796114a941380b067ced6decbd03",
       "subject": "Merge pull request #189 from V1ki/fix/186-antigravity-output-images",
       "status": "ported",
       "area": "antigravity",
@@ -677,7 +677,7 @@
       "reason": "Merge-only integration covered by 38fcb061 and the image adapter/pool tests."
     },
     {
-      "upstream": "f03ec8e1",
+      "upstream": "f03ec8e1313c611030a4774ea07b84fab14e522e",
       "subject": "Merge commit 'refs/turn137/with189' into HEAD",
       "status": "ported",
       "area": "upstream",
@@ -685,7 +685,7 @@
       "reason": "Integration-only combination of the already classified pool and image changes."
     },
     {
-      "upstream": "8193df1b",
+      "upstream": "8193df1b1c3ed52715671946ca2fe96cdbcb8472",
       "subject": "Merge pull request #197 from V1ki/review/188-normalized-quota",
       "status": "ported",
       "area": "pool",
@@ -693,7 +693,7 @@
       "reason": "Final merge integration covered by 43843476 and the normalized strategy regressions."
     },
     {
-      "upstream": "8dfc4870",
+      "upstream": "8dfc4870ea54906f1c746b7ed13b235e136e7f2b",
       "subject": "feat(ui): add used and remaining quota display with account freshness",
       "status": "ported",
       "area": "ui",
@@ -707,7 +707,7 @@
       "reason": "Adds the used/remaining preference across Settings, meters, compact and expanded badge views with raw-usage warning colors. Retains the fork's observedAt/stale server-shared freshness and default-account summaries rather than adding a parallel client cache or account-count-only summary."
     },
     {
-      "upstream": "a01cfe14",
+      "upstream": "a01cfe142c7f48939c31aedea8cbd88dd6dd6e33",
       "subject": "Merge pull request #203 from V1ki/feat/183-quota-display",
       "status": "ported",
       "area": "ui",
@@ -715,7 +715,7 @@
       "reason": "Merge-only integration covered by the used/remaining implementation and its browser regression."
     },
     {
-      "upstream": "427bc887",
+      "upstream": "427bc887007dac0ff2369770d188cce5d56824bc",
       "subject": "fix(ui): distinguish quota availability from missing update timestamps",
       "status": "ported",
       "area": "ui",
@@ -727,7 +727,7 @@
       "reason": "Keeps unknown, non-finite and out-of-range values explicit, preserves existing observedAt/stale failure semantics, and adds the presentation-only expiry clock without treating RPC receipt as upstream freshness."
     },
     {
-      "upstream": "dad6ff1c",
+      "upstream": "dad6ff1cbd695aaf45615d42eb39e25c1fc96569",
       "subject": "Merge pull request #204 from V1ki/fix/quota-freshness-feedback",
       "status": "ported",
       "area": "ui",
@@ -735,14 +735,14 @@
       "reason": "Merge-only integration covered by the final unknown-value guards, expiry presentation and existing freshness tests."
     },
     {
-      "upstream": "d5f2b9da",
+      "upstream": "d5f2b9da5e938b2bf2151eb56a7ce5ed0b19b522",
       "subject": "fix(antigravity): integrate grouped efforts with used/remaining quota display mode",
       "status": "pending",
       "area": "antigravity",
       "reason": "Introduces provider-native grouped catalogs, variant-specific effort/replay metadata and a new shared quota-summary endpoint, not a drop-in correction to the fork's flat model IDs and per-model visibility. Requires a separate design and full host evidence rather than a daily maintenance patch."
     },
     {
-      "upstream": "9d1415c0",
+      "upstream": "9d1415c0ab508095dc5c5afb187673c720511725",
       "subject": "feat(codex): keep using remaining credits after included quota",
       "status": "declined",
       "area": "codex",
@@ -752,7 +752,7 @@
       "reason": "Directly reverses the fork's explicit guarantee that an applicable window at >=100% cannot silently spill into paid credits. There is no user opt-in for that spending; existing tests keep exhausted accounts and stale failure snapshots blocked. Reconsider only through a separately designed opt-in billing policy."
     },
     {
-      "upstream": "59764ff2",
+      "upstream": "59764ff2e1b60fddd5ab0c0f44779d748f1534cd",
       "subject": "fix: support DSH 0.2.2-rc.3",
       "status": "ported",
       "area": "ui",
@@ -763,21 +763,21 @@
       "reason": "Ports incremental media tool-call arguments with legacy raw-JSON fallback. RC3 support, anchored positioning, LlmError compatibility and AgentRegistry fixture adaptations were already covered independently by 8ba471c, 5f1d29a and 6c9ccad."
     },
     {
-      "upstream": "b5b0605a",
+      "upstream": "b5b0605ac735487976e8625023f181459f960a83",
       "subject": "revert: preserve upstream readme content",
       "status": "not-applicable",
       "area": "docs",
       "reason": "README-only upstream content correction with no fork runtime effect; the bilingual source snapshots are refreshed to the final e2ed02b9 content in this sync."
     },
     {
-      "upstream": "185ab5e9",
+      "upstream": "185ab5e990d79e690050d2ff99de5f9dc8f21081",
       "subject": "fix(antigravity): group xhigh tiers into their model family",
       "status": "pending",
       "area": "antigravity",
       "reason": "Applies only to the provider-native grouped model registry introduced by d5f2b9da, which this fork has not adopted. The fork has no antigravity-model-id.ts or grouped AntigravityModelGroup path; include xhigh when that architecture is designed rather than inventing a partial grouping implementation."
     },
     {
-      "upstream": "48f1fa10",
+      "upstream": "48f1fa10622fe11f32566885bae8453e21d7e161",
       "subject": "Merge pull request #217 from victorwads/fix/dsh-0.2.2-rc3",
       "status": "already-covered",
       "area": "host",
@@ -785,21 +785,21 @@
       "reason": "Merge-only integration covered by the fork's independently gated RC3 support and the incremental media-argument port from 59764ff2."
     },
     {
-      "upstream": "e2ed02b9",
+      "upstream": "e2ed02b96698e4901852da921987244296085018",
       "subject": "Merge pull request #220 from orangedy/fix/antigravity-xhigh-grouping",
       "status": "not-applicable",
       "area": "antigravity",
       "reason": "Merge-only integration with no changes beyond 185ab5e9; the actual grouped-registry decision remains pending."
     },
     {
-      "upstream": "78cd40a",
+      "upstream": "78cd40a78bb1be05366f412a072705fb4653228c",
       "subject": "fix(claude): replay signed thinking blocks to the same account and model",
       "status": "pending",
       "area": "claude",
       "reason": "Requires the final version-2 prefix/refusal design and private error classification; the fork currently discards signatures and has no replay seam. Do not ship the intermediate first-stage implementation."
     },
     {
-      "upstream": "6ff264b",
+      "upstream": "6ff264b53239192c49847535316b4b9a59e42ccb",
       "subject": "fix(responses): preserve explicit silent text safely",
       "status": "ported",
       "area": "responses",
@@ -810,21 +810,21 @@
       "reason": "Ports explicit empty text and the MALFORMED_RESPONSE guard for declared but unassembled calls, including real assembler/SSE/Copilot coverage."
     },
     {
-      "upstream": "bd2abd3",
+      "upstream": "bd2abd37d5a8f5fe3448c426dbce4d1700c7d356",
       "subject": "fix(claude): bind replayed thinking to its prefix",
       "status": "pending",
       "area": "claude",
       "reason": "Pending with the complete replay cluster: prefix/prev/content binding, refusal reset and redacted error classification must arrive together without exposing provider text."
     },
     {
-      "upstream": "341709f",
+      "upstream": "341709fec3ca5885ab985d1ee73c26c2dbb065fe",
       "subject": "feat(claude): optional deferred tool loading with tool search (claudeDeferTools)",
       "status": "pending",
       "area": "claude",
       "reason": "Optional new feature requiring config, request assembly, usage accounting and tests. Keep default-off and decide separately; no existing default request needs it."
     },
     {
-      "upstream": "b561150",
+      "upstream": "b561150334473be28a4ab614e31b0baaefb9769e",
       "subject": "fix(auth): retry the device-code request and survive transient poll failures",
       "status": "ported",
       "area": "auth",
@@ -835,7 +835,7 @@
       "reason": "Ports bounded initial and poll transport retries while preserving parseProviderJson, immediate cancellation and no retry after an HTTP response. No exactly-once claim is made."
     },
     {
-      "upstream": "e18a269",
+      "upstream": "e18a2699d18d4f85cf21e7016253c46ef7091497",
       "subject": "fix(claude): keep screenshots within the request image budget",
       "status": "ported",
       "area": "claude",
@@ -846,7 +846,7 @@
       "reason": "Ports the 1MB softBytes projection without upscaling or rewriting stored attachments. The optional fs mapper/read-only path remains a separate host-capability decision."
     },
     {
-      "upstream": "7a337f0",
+      "upstream": "7a337f0033c0ed6f193ee057c6e905192a291be5",
       "subject": "fix(antigravity): surface ToS-suspended accounts instead of \"invalid API key\"",
       "status": "ported",
       "area": "antigravity",
@@ -857,84 +857,84 @@
       "reason": "Maps structured TOS_VIOLATION to ACCOUNT_SUSPENDED with account cooldown in chat/image pools while preserving redacted diagnostics. Upstream grouped-quota fallback does not exist here."
     },
     {
-      "upstream": "5fadc07",
+      "upstream": "5fadc07874a8a29e6fe0e8dbed08e439b39c68be",
       "subject": "feat(ui): keep the quota pill to two percentages and drop stale subscriptions",
       "status": "pending",
       "area": "ui",
       "reason": "Changes the fork's explicit recent/always/hidden contract and removes freshness/source presentation. Requires a separate UX decision; no automatic adoption."
     },
     {
-      "upstream": "0abbb71",
+      "upstream": "0abbb712295aef888bd84d21c7f122aec1194e37",
       "subject": "feat: organize subscription providers into tabs",
       "status": "pending",
       "area": "ui",
       "reason": "Provider tabs conflict with the fork's external sources and Settings layout. Needs an independent UI design and browser evidence."
     },
     {
-      "upstream": "0a3458d",
+      "upstream": "0a3458dc36c7965e282d8e678b122ddf3b97e697",
       "subject": "feat: move settings descriptions into help tooltips",
       "status": "pending",
       "area": "ui",
       "reason": "Tooltip-based help is a separate accessibility and mobile layout choice; no protocol fix applies."
     },
     {
-      "upstream": "3b31c12",
+      "upstream": "3b31c12fad9afba3fb42c310e9e7c20fd4cee30a",
       "subject": "feat: refine subscriptions settings layout",
       "status": "pending",
       "area": "ui",
       "reason": "Account tabs and settings restructuring cannot replace fork save/TTL/partial-save behavior without an independent design."
     },
     {
-      "upstream": "3d59360",
+      "upstream": "3d59360c382b13880d32e2b04ac1ae8a4857fd42",
       "subject": "revert: preserve upstream readme content",
       "status": "not-applicable",
       "area": "docs",
       "reason": "README-only upstream correction; bilingual snapshots are refreshed to the final c58464c content with no fork runtime effect."
     },
     {
-      "upstream": "75c8c58",
+      "upstream": "75c8c58b23e3395aaf8701e5ecfa91b0ad29d6ed",
       "subject": "fix: clarify subscription tab overflow",
       "status": "pending",
       "area": "ui",
       "reason": "Only applies to the unadopted SubscriptionTabs component; include its final form if tabs are ever adopted."
     },
     {
-      "upstream": "46eeb8e",
+      "upstream": "46eeb8e7d77ba7eccb78aed6b60d708baabed549",
       "subject": "feat: surface subscription account actions",
       "status": "pending",
       "area": "ui",
       "reason": "Account-action redesign is pending; preserve fork reset confirmation, read-only Claude grants and external sources."
     },
     {
-      "upstream": "bf3c680",
+      "upstream": "bf3c680787119d812514814a3880bae9a46a6ba3",
       "subject": "style: reuse the provider refresh button",
       "status": "pending",
       "area": "ui",
       "reason": "A shared refresh-button component belongs to the pending Settings redesign and has no independent protocol fix."
     },
     {
-      "upstream": "fc77699",
+      "upstream": "fc776996598e84e6cef52a2eb7a437d4b2325f3f",
       "subject": "style: simplify subscription credit and reset layout",
       "status": "pending",
       "area": "ui",
       "reason": "Credit/reset layout changes must preserve the fork's separate Codex credits and read-only Claude grants contracts."
     },
     {
-      "upstream": "b16afd5",
+      "upstream": "b16afd588cbf9cff9d04012ca13d567d869f7b68",
       "subject": "chore: ignore local pnpm store and worktrees",
       "status": "not-applicable",
       "area": "upstream",
       "reason": "Upstream-only local ignore rules do not apply to the fork's canonical/worktree layout."
     },
     {
-      "upstream": "86a7cac",
+      "upstream": "86a7cac76c82bff7e2a0d1b62404ea8f8cadc24d",
       "subject": "Merge pull request #219 from victorwads/feat/provider-settings-tabs",
       "status": "pending",
       "area": "ui",
       "reason": "Integration node for the pending provider-tabs redesign; no independent protocol fix is claimed."
     },
     {
-      "upstream": "58b2ac4",
+      "upstream": "58b2ac4c11694fa7416fef0a837b2e05915c9858",
       "subject": "fix(ui): fix wide-tab chevron deadlock, last-reset feedback, and tab reveal on reorder/resize",
       "status": "ported",
       "area": "ui",
@@ -945,14 +945,14 @@
       "reason": "Ports the applicable last-reset feedback by keeping the existing disclosure mounted while its status message is active. Wide-tab chevron/reorder/resize parts remain pending with tabs."
     },
     {
-      "upstream": "962ea66",
+      "upstream": "962ea663beb60108808d94932af860b607cf5dd9",
       "subject": "Merge pull request #236 from ss-yanhao/feat/compact-quota-pill",
       "status": "pending",
       "area": "ui",
       "reason": "Integration node for the pending compact-pill product change; the fork's recent/always contract is unchanged."
     },
     {
-      "upstream": "716a9e5",
+      "upstream": "716a9e5f537688ac2eced7dfb9ccc7e48059c02d",
       "subject": "fix(ui): reset badge dialog state when hidden, align docs/tests after merging #219 and #236",
       "status": "ported",
       "area": "ui",
@@ -963,7 +963,7 @@
       "reason": "Resets open whenever the badge is hidden or has no visible accounts, with a real browser regression covering removal and restoration. Other tab/docs changes are not adopted."
     },
     {
-      "upstream": "a07407f",
+      "upstream": "a07407f1af167118efc4da0560aeddb1b718ceab",
       "subject": "Merge pull request #235 from ss-yanhao/fix/antigravity-tos-suspended-account",
       "status": "already-covered",
       "area": "antigravity",
@@ -971,7 +971,7 @@
       "reason": "Merge-only integration covered by the redacted ToS classification and pool tests in the same port."
     },
     {
-      "upstream": "3de0cc2",
+      "upstream": "3de0cc2524482173b8dba1f1778e1dd676ea1d8e",
       "subject": "Merge pull request #230 from tobi-songhana/fix/device-flow-transport-retry",
       "status": "already-covered",
       "area": "auth",
@@ -979,7 +979,7 @@
       "reason": "Merge-only integration covered by the bounded device-flow retry implementation and tests."
     },
     {
-      "upstream": "9e519af",
+      "upstream": "9e519aff7aa13ca732ab8b924b33cb4bcfd495cd",
       "subject": "Merge pull request #231 from gaodaqigou-coder/fix/claude-image-offload",
       "status": "already-covered",
       "area": "claude",
@@ -987,7 +987,7 @@
       "reason": "Merge-only integration covered by the softBytes projection port; no additional independent resolution."
     },
     {
-      "upstream": "0f32594",
+      "upstream": "0f3259448250308a528e8fba2abb7eb87e53c09c",
       "subject": "Merge pull request #207 from jishi7/codex/responses-explicit-empty-text",
       "status": "already-covered",
       "area": "responses",
@@ -995,21 +995,21 @@
       "reason": "Merge-only integration covered by the silent-text and unassembled-call regression suite."
     },
     {
-      "upstream": "886fce4",
+      "upstream": "886fce4139e80b2ea9daf563db4bc948b579e52d",
       "subject": "Merge pull request #228 from brungcm/feat/claude-deferred-tool-loading",
       "status": "pending",
       "area": "claude",
       "reason": "Integration node for the optional deferred-tools feature, which remains pending and default-off."
     },
     {
-      "upstream": "3faf959",
+      "upstream": "3faf959501e902f13c75e98bf28b51da66c11948",
       "subject": "Merge pull request #205 from Campionnn/fix/claude-thinking-replay",
       "status": "pending",
       "area": "claude",
       "reason": "Contains substantive replay integration, not merge-only: dropped thinking-only messages, adjacent-role merging, actual wire-prefix recalculation and deferred-tools digest. Pending with the full replay design."
     },
     {
-      "upstream": "348ea90",
+      "upstream": "348ea90e74eb571bbb457ce0eac0e3175b6ab2d6",
       "subject": "fix(codex): reduce premature context compaction (#238)",
       "status": "ported",
       "area": "codex",
@@ -1020,28 +1020,28 @@
       "reason": "Ports the local 8192 output reservation and conservative 128k default context budget with explicit per-model overrides. Provider-wide Settings inputs remain a separate preference feature."
     },
     {
-      "upstream": "ef34b71",
+      "upstream": "ef34b712d100c7608f0c75e0d8f3f6aa07991261",
       "subject": "docs: refresh anonymized README UI screenshots",
       "status": "not-applicable",
       "area": "docs",
       "reason": "Upstream-only anonymized screenshots depict a different UI and are not fork evidence; no image assets are adopted."
     },
     {
-      "upstream": "c58464c",
+      "upstream": "c58464c92f86b03ca99e2706d5573f1db8bcf4fb",
       "subject": "chore: release v0.9.14",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release versioning does not apply; the fork keeps its independent plugin version and bounded peer policy."
     },
     {
-      "upstream": "416e27e",
+      "upstream": "416e27e0480a3ff8e1e0a31a2ccff1b66ddd2836",
       "subject": "feat(grok): choose catalog context windows from the model editor",
       "status": "pending",
       "area": "grok",
       "reason": "New tier-picker feature requiring catalog types, persistence, UI and bilingual evidence. The fork currently follows the scalar advertised window; keep this optional enhancement separate from protocol fixes."
     },
     {
-      "upstream": "29f6c5e",
+      "upstream": "29f6c5e32ad4b8a0dc90e5f65e2db5c000a7ae2f",
       "subject": "fix(grok): bound the settings catalog lookup",
       "status": "ported",
       "area": "settings",
@@ -1052,35 +1052,35 @@
       "reason": "Ports the independent timeout boundary for Codex per-account context lookups and applies the same bound to Claude. Grok tier contextLimits/lookup changes remain pending with the tier feature."
     },
     {
-      "upstream": "d98c9fc",
+      "upstream": "d98c9fc052bb9cfabadce4679101a371c3ff9be8",
       "subject": "fix(ui): do not persist a default-sized context override",
       "status": "pending",
       "area": "grok",
       "reason": "Save semantics for the unadopted Grok tier picker; no fork picker currently claims follow-provider while persisting a hidden tier override."
     },
     {
-      "upstream": "4a619b3",
+      "upstream": "4a619b3b2f7cfa21a051e54343fce093a4ba9d1d",
       "subject": "修复 Antigravity 模型分组后旧账号池白名单失效",
       "status": "not-applicable",
       "area": "antigravity",
       "reason": "Fixes legacy allowlists after upstream grouped model IDs. This fork deliberately retains flat provider model IDs, so the grouped-ID migration path does not exist."
     },
     {
-      "upstream": "63ae200",
+      "upstream": "63ae200408a5bdebe9ef84fb5bd44cea813e401e",
       "subject": "feat(usage): track subscription tokens by model, window and day",
       "status": "pending",
       "area": "usage",
       "reason": "New persistent token/window/day tracking architecture and storage format, not an incremental fix to current quota summaries."
     },
     {
-      "upstream": "35e8dec",
+      "upstream": "35e8dec17961dc367d243268143a379aa30cc0ae",
       "subject": "Merge PR #232 (feat/usage-details) into feat/usage-dashboard",
       "status": "pending",
       "area": "usage",
       "reason": "Integration node for the pending usage-tracking/dashboard architecture; no independent default-path protocol fix is claimed."
     },
     {
-      "upstream": "374f91f",
+      "upstream": "374f91f60ee2738f5d44e8eeda7f6cb2da76ced1",
       "subject": "fix(claude): normalize tool-call ids refused by the Messages API",
       "status": "ported",
       "area": "claude",
@@ -1091,49 +1091,49 @@
       "reason": "Ports deterministic request-local ID normalization, collision avoidance, all supported tool-result history shapes and real request-builder regression tests without adopting the unrelated thinking replay."
     },
     {
-      "upstream": "aa591d0",
+      "upstream": "aa591d02790a4aa2173bafb5e1dc96b8445917c0",
       "subject": "fix(usage): harden multi-process persistence and record cycle quota utilization",
       "status": "pending",
       "area": "usage",
       "reason": "Persistence hardening for the unadopted usage window store and cycle dashboard; no corresponding fork storage exists."
     },
     {
-      "upstream": "8e036c0",
+      "upstream": "8e036c03adfbb44ebc0542d47a515a6c9d704a7f",
       "subject": "feat(usage): add aggregated usageDashboard RPC and all-provider history clear",
       "status": "pending",
       "area": "usage",
       "reason": "New aggregated history RPC and destructive history-clear behavior belong to the pending Usage Dashboard design."
     },
     {
-      "upstream": "6ab555b",
+      "upstream": "6ab555ba267a19a5bb7d9a8d6456c0c0e6d5a776",
       "subject": "feat(client): add Usage Dashboard with heatmap, SVG charts, and quota cycle combo chart",
       "status": "pending",
       "area": "ui",
       "reason": "Large new dashboard surface with separate data, accessibility, visual and persistence requirements; not adopted by routine protocol maintenance."
     },
     {
-      "upstream": "c743a78",
+      "upstream": "c743a78c8679a47d59eaa92fcf279edd4c46d5f8",
       "subject": "feat(client): add unified Subscriptions sidebar page and 2-column embedded settings layout",
       "status": "pending",
       "area": "ui",
       "reason": "New navigation and settings architecture conflicts with the fork's current composer/settings surfaces and needs independent UX review."
     },
     {
-      "upstream": "0ac4fa9",
+      "upstream": "0ac4fa9f3365c3467fe8b9411928dd51b96fc86f",
       "subject": "docs: document Usage Dashboard and add anonymized screenshots",
       "status": "not-applicable",
       "area": "docs",
       "reason": "Documentation and images for the unadopted dashboard. Final upstream bilingual README snapshots are refreshed without presenting that UI as fork behavior."
     },
     {
-      "upstream": "a0ca629",
+      "upstream": "a0ca629e6be9773e3f3a8c87b643f596fd2353bc",
       "subject": "Merge pull request #213 from zeos3154/feat/grok-context-windows",
       "status": "pending",
       "area": "grok",
       "reason": "Merge integration for the pending Grok tier-picker feature; only the independent settings timeout from its follow-up is ported."
     },
     {
-      "upstream": "8773d74",
+      "upstream": "8773d74ef47347de6d97291886d421425726f40c",
       "subject": "Merge pull request #242 from paQQuete/fix/anthropic-tool-call-id-normalization",
       "status": "already-covered",
       "area": "claude",
@@ -1141,56 +1141,56 @@
       "reason": "Merge-only integration covered by the Claude tool-call ID normalization port and its protocol regression suite."
     },
     {
-      "upstream": "a28ab85",
+      "upstream": "a28ab85d982e07f19551b03da25c9b1e9eabb85e",
       "subject": "Merge pull request #226 from wangpfcn/fix/antigravity-legacy-account-allowlists",
       "status": "not-applicable",
       "area": "antigravity",
       "reason": "Merge-only integration for grouped Antigravity legacy allowlists, which do not exist in this flat-model fork."
     },
     {
-      "upstream": "45150ae",
+      "upstream": "45150ae602626b0b96145291043b01fa051e4d25",
       "subject": "feat(antigravity): disable provider by default with persistent risk notice and manual opt-in",
       "status": "pending",
       "area": "antigravity",
       "reason": "Changes the default provider policy and adds persistent risk consent. Requires an explicit product/security decision and migration UX; do not silently disable existing users during maintenance."
     },
     {
-      "upstream": "733c692",
+      "upstream": "733c69278a479d830485d68ed94cbc1bf04ece6c",
       "subject": "chore: release v0.9.15",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release versioning does not apply; the fork keeps its independent plugin version and bounded peer policy."
     },
     {
-      "upstream": "093569c",
+      "upstream": "093569c2b0e88eee14488f6d72d631dbdbeb9753",
       "subject": "fix(test): bound catalog-refresh-schedule waits by real wall time",
       "status": "not-applicable",
       "area": "upstream",
       "reason": "The fork refreshes catalogs on explicit user action and has no upstream catalog-refresh schedule test to harden."
     },
     {
-      "upstream": "f422cb5",
+      "upstream": "f422cb565c004e052adfa4d6319333ce2d234e94",
       "subject": "fix(codex): hide zero credit balance and keep included quota ahead of sticky credits",
       "status": "not-applicable",
       "area": "codex",
       "reason": "The fork has no Codex credit-balance display and deliberately stops before paid-credit spillover, so neither the display helper nor credit-funded sticky ordering applies."
     },
     {
-      "upstream": "407256c",
+      "upstream": "407256cafa3c7270cf8ea878608ce8a1174315e0",
       "subject": "fix(usage): include pre-tracking daily history in the dashboard",
       "status": "pending",
       "area": "usage",
       "reason": "Changes pre-tracking history migration, schema and dashboard presentation inside the unadopted Usage Dashboard architecture. The fork has no corresponding history store or dashboard; include with that future design, not as a standalone protocol fix."
     },
     {
-      "upstream": "b4048c0",
+      "upstream": "b4048c0b7bec027bd81f9fe7dec44b1370c44db9",
       "subject": "fix: support DSH 0.2.3-alpha.2 (#245)",
       "status": "not-applicable",
       "area": "upstream",
       "reason": "Alpha is not an RC candidate. The fork keeps its bounded RC window, development floor and attachment contract; no 0.2.3 peer or new image-field changes are adopted before a supported RC exists."
     },
     {
-      "upstream": "a4ffe40",
+      "upstream": "a4ffe4086c6cc415070aed5824eb408e52fe8026",
       "subject": "fix(claude): fall back silently when Claude CLI is absent",
       "status": "ported",
       "area": "claude",
@@ -1201,14 +1201,14 @@
       "reason": "Removes raw spawn error logging on the expected missing-CLI fallback while preserving the same fallback version and successful CLI detection."
     },
     {
-      "upstream": "3381cc1",
+      "upstream": "3381cc1acd9ccf7d1fba7a7a8f2853c747391da0",
       "subject": "docs: reorganize bilingual docs and slim down READMEs",
       "status": "not-applicable",
       "area": "docs",
       "reason": "Upstream-only documentation layout. The fork keeps its own compatibility/testing/Agent Notes structure and refreshes the two upstream README snapshots without importing the new doc tree."
     },
     {
-      "upstream": "648d078",
+      "upstream": "648d078aaa8a3c868abcb686bf6fce03e61b4301",
       "subject": "fix(copilot): sanitize cross-provider chat/responses request bodies (#224)",
       "status": "ported",
       "area": "copilot",
@@ -1219,7 +1219,7 @@
       "reason": "Ports request-local reconciliation, ID/argument normalization, output ceilings and nested-image vision detection while preserving hostFetch and redacted errors. The optional raw x-github-request-id diagnostic passthrough and its test are deliberately not adopted."
     },
     {
-      "upstream": "dfd1f20",
+      "upstream": "dfd1f20a0fcdbd815b812c93e35b83cf6ccddd3b",
       "subject": "fix(copilot): sanitize tool JSON schemas for Copilot Gemini models (#224)",
       "status": "ported",
       "area": "copilot",
@@ -1230,11 +1230,113 @@
       "reason": "Adds the Gemini-only chat schema sanitizer and regression suite without mutating caller schemas or changing other Copilot models. The follow-up preserves common sibling properties/required constraints when merging union branches."
     },
     {
-      "upstream": "a48f740",
+      "upstream": "a48f74076eac777257d861a042845e378029ff6a",
       "subject": "chore: release v0.9.16",
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release versioning does not apply; the fork uses its independent plugin version and bounded peer policy."
+    },
+    {
+      "upstream": "874e0162f6540aed4d70ee39d45f2116c0f1a3a0",
+      "subject": "feat(sidebar): toggle the Subscriptions launcher row from a browser display preference (#260)",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "The fork has no sidebar launcher or unified Usage Dashboard. That architecture remains pending, so a preference that hides a nonexistent entry has no behavior to preserve."
+    },
+    {
+      "upstream": "25d3715eb25f1d2e4e6535acbde26102ba798051",
+      "subject": "chore: release v0.9.17",
+      "status": "not-applicable",
+      "area": "release",
+      "reason": "Upstream release versioning does not apply; the fork versions independently."
+    },
+    {
+      "upstream": "b6f8b340a49941dc0793b41d999a89950097626c",
+      "subject": "feat: replace antigravity with official google-ai-ultra provider (#261)",
+      "status": "pending",
+      "area": "antigravity",
+      "reason": "This is a lossy provider migration, not a compatible protocol fix: old tokens require reauthentication, Antigravity output images have no replacement, and its usage endpoint becomes unsupported. Preserve the working provider until a dedicated OAuth/DPoP, pool, UX and host-E2E migration is designed."
+    },
+    {
+      "upstream": "295c11e5e5f659417df1dc7f2fe2d6d30f5cd808",
+      "subject": "chore: release v0.10.0",
+      "status": "not-applicable",
+      "area": "release",
+      "reason": "Upstream release versioning does not apply; the fork versions independently."
+    },
+    {
+      "upstream": "307324340ab3e550c4e4a8bc26de099e49fdeb6a",
+      "subject": "feat: add Kimi Code, GLM Coding Plan and Qwen subscriptions (#241)",
+      "status": "pending",
+      "area": "providers",
+      "forkCommits": ["774f658", "0bea918"],
+      "evidence": {
+        "test": "test/external-usage.spec.ts",
+        "ui": "test/subscription-usage-badge.spec.ts"
+      },
+      "reason": "Port Kimi membership, bounded best-effort profile metadata, redirect: error on both endpoints, Extra Usage wallet, decimal-string compatibility and display-text secret rejection. Keep DSH's built-in Kimi route and the fork's usage-only design; Kimi OAuth/inference and the GLM/Qwen authentication, catalog, adapter and native-UI vertical slices remain separate work. limit_month_code stays pending."
+    },
+    {
+      "upstream": "27efe84b95b11ed56a4cc18d50e0d602ef3ba843",
+      "subject": "fix: address PR #241 review findings across Kimi, GLM, and Qwen subscriptions",
+      "status": "pending",
+      "area": "providers",
+      "reason": "Wallet rounding is ported in 774f658; redirect rejection, bounded profile handling and display safety are ported in 0bea918. The remaining authentication, usage and UI fixes belong to the GLM/Qwen vertical slices that this sync does not adopt; do not import their rewritten dashboard or replace the fork's Kimi route."
+    },
+    {
+      "upstream": "26c59feca6327970c25099e7036ad15f5f1151af",
+      "subject": "fix: resolve Qwen discovery fallback, catalog invalidation, and retry hardening",
+      "status": "pending",
+      "area": "providers",
+      "reason": "Qwen static fallback, cache invalidation and auth-only token exchange belong to the pending Qwen vertical slice; there is no fork implementation to patch independently."
+    },
+    {
+      "upstream": "bbe48cc9797ed103d0b4fe1ff8cada316118eaf1",
+      "subject": "feat(claude): add fast mode to the Speed toggle and /fast (#259)",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["3079f5a"],
+      "evidence": {
+        "test": "test/claude-fast-mode.spec.ts",
+        "note": "docs/claude-fast-mode.md"
+      },
+      "reason": "Reimplements the fast wire, model and purpose gates, standard fallback, account/model cooldowns, Speed RPC and bilingual UI on the fork's hostFetch and redacted-error architecture. Thinking replay is not part of this port."
+    },
+    {
+      "upstream": "482126e9181efe777f915ee3c60cb3d5eb0304f0",
+      "subject": "fix(claude): address PR #259 fast-mode review findings",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["3079f5a"],
+      "evidence": {
+        "test": "test/claude-fast-mode.spec.ts",
+        "note": "docs/claude-fast-mode.md"
+      },
+      "reason": "Includes snapshot suffixes, credit refusal classification, cooldowns and silent catalogs. The fork classifies bounded private response clones without exposing provider text, keeps suspension priority, clears cooldown on repeated Fast and isolates Claude from Codex subagent defaults."
+    },
+    {
+      "upstream": "756914182dd0473beb5c4ee224204ed320f8391e",
+      "subject": "feat(ui): show subscription usage in subagent sessions (#251)",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["08a6dd8"],
+      "evidence": {
+        "test": "test/subscription-usage-badge.spec.ts",
+        "browser": "test/subscription-usage-browser.mjs"
+      },
+      "reason": "Reimplements the subagent header against the fork's shared badge, with reactive route selection and no composer model poll, seat or portal. The initial patch is not applied without its final review fixes."
+    },
+    {
+      "upstream": "f36de34aa00d68849c7dc7b3148607ec06f17085",
+      "subject": "fix(ui): address PR #251 subagent usage badge review findings",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["08a6dd8"],
+      "evidence": {
+        "test": "test/subscription-usage-badge.spec.ts",
+        "browser": "test/subscription-usage-browser.mjs"
+      },
+      "reason": "Includes addressed and listed subagents, latest-tail last-route attribution, no fallback to stale routes, and root hook short-circuiting. Header placement disables the fork's retention and rotation while preserving composer, Magpie, external-source and default-account behavior."
     }
   ]
 }

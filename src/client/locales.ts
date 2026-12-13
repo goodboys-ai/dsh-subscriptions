@@ -249,9 +249,15 @@ export const en = {
   speedStandardDescription: 'Default speed',
   speedFast: 'Fast',
   speedFastDescription: '1.5x speed, more usage',
-  commandFast: 'Switch the Codex speed tier (Standard/Fast)',
+  speedFastDescriptionClaude:
+    'Up to 2.5x speed; the entire context is billed again at uncached rates using usage credits',
+  speedFastAcknowledge:
+    'I understand the entire context will be billed again at uncached rates',
+  speedFastCancel: 'Cancel',
+  speedFastConfirm: 'Enable Fast',
+  commandFast: 'Switch the speed tier (Standard/Fast)',
   commandFastUnavailable:
-    'The current model has no fast tier; /fast only works on Codex models whose catalog advertises one',
+    'The current model has no fast tier; /fast works on Codex models whose catalog advertises one and on Claude Opus 5.5, Fable 5.2, Mythos 5.2 and Opus 5',
   ollamaTitle: 'Ollama Cloud',
   ollamaStatus: '{count} model(s) in the picker',
   ollamaStatusNone: 'No models configured',
@@ -540,9 +546,14 @@ export const zh = {
   speedStandardDescription: '默认速度',
   speedFast: '快速',
   speedFastDescription: '约 1.5 倍速度，消耗更多用量',
-  commandFast: '切换 Codex 速度档（标准/快速）',
+  speedFastDescriptionClaude:
+    '最高约 2.5 倍速度；整段上下文将按未缓存价格重新使用 usage credits 计费',
+  speedFastAcknowledge: '我理解整段上下文将按未缓存价格重新计费',
+  speedFastCancel: '取消',
+  speedFastConfirm: '启用快速模式',
+  commandFast: '切换速度档（标准/快速）',
   commandFastUnavailable:
-    '当前模型不支持快速档；/fast 仅对目录声明了 fast tier 的 Codex 模型可用',
+    '当前模型不支持快速档；/fast 仅对目录声明了 fast tier 的 Codex 模型，以及 Claude Opus 5.5、Fable 5.2、Mythos 5.2、Opus 5 可用',
   ollamaTitle: 'Ollama Cloud',
   ollamaStatus: '选择器中 {count} 个模型',
   ollamaStatusNone: '尚未配置模型',
