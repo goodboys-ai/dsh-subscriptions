@@ -50,6 +50,8 @@ Final Antigravity `inlineData` images become durable, attachment-backed image bl
 
 The composer's stats row gains a **provider usage** pill showing the used percentage and reset window for the provider of the session's current model. It shows at most one provider; switching to a non-subscription model keeps the most recent subscription selected in the mounted conversation view, or stays hidden if there is none. **Always show** instead rotates through the providers that report usage every 10 seconds while the current model has no quota source, so the pill never disappears.
 
+One-shot and continuable subagent sessions show the same pill in the session header. It follows the final provider/model route of the latest completed turn and hides when that attribution is missing instead of retaining or rotating to another provider. The route does not identify the account that served the request; the collapsed pill keeps the default-account and Magpie display rules described below. The header respects **Hidden** and does not use the composer's model-directory poll.
+
 ![Provider usage pill in the stats row](docs/images/usage-pill.png)
 
 Click the pill to expand every provider and account that reports usage — the default account is starred, and the current provider is listed first. A provider with no usage endpoint, such as GitHub Copilot, has no row, and neither do accounts without a usage window. Antigravity previews only the current model's windows; the other model windows stay in a closed disclosure.

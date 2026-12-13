@@ -50,6 +50,7 @@ import {
   SubscriptionUsageBadge,
   createCurrentModelReader,
 } from './SubscriptionUsageBadge.js'
+import { SubagentSubscriptionUsageBadge } from './SubagentSubscriptionUsageBadge.js'
 import type { SubscriptionUsageBadgeInjected } from './SubscriptionUsageBadge.js'
 import { en, zh } from './locales.js'
 import type { SubscriptionsKey } from './locales.js'
@@ -218,6 +219,22 @@ export function apply(ctx: ClientContext): void {
         }),
       },
       SubscriptionUsageBadge,
+    ),
+  )
+
+  // Addressed and listed child sessions cannot rely on modelDirectories.
+  // Their header reads the actual completed-turn route instead; root sessions
+  // keep the composer badge above.
+  ctx.slots.inject('conversation.session.header.utilities', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.session.header.utilities',
+        id: 'subagent-subscription-usage',
+        order: 40,
+        locale: NS,
+        inject: () => ({ rpc: connection.rpc }),
+      },
+      SubagentSubscriptionUsageBadge,
     ),
   )
 

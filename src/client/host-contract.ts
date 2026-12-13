@@ -56,6 +56,8 @@ export const HOST_CONTRACT = {
     'tool.call.toolview': '@deepseek-ai/dsh-client-ui-tool',
     'conversation.input.right': '@deepseek-ai/dsh-client-ui-conversation',
     'conversation.composer.dock': '@deepseek-ai/dsh-client-ui-conversation',
+    'conversation.session.header.utilities':
+      '@deepseek-ai/dsh-client-ui-conversation',
   },
 
   /**

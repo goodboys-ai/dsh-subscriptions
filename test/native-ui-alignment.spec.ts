@@ -165,7 +165,10 @@ test('compact time labels retain the fork format, fallback and minute semantics'
 test('restyle leaves the ten-second rotation and meter observation plumbing intact', () => {
   const badge = source('SubscriptionUsageBadge.tsx')
   assert.match(badge, /BADGE_ROTATION_INTERVAL_MS = 10_000/)
-  assert.match(badge, /if \(displayMode !== 'always'\) return/)
+  assert.match(
+    badge,
+    /if \(displayMode !== 'always' \|\| headerPlacement\) return/,
+  )
   assert.match(badge, /: BADGE_ROTATION_INTERVAL_MS/)
   assert.match(badge, /displayMode === 'always'\s*\? rotatingDisplay/)
   assert.match(

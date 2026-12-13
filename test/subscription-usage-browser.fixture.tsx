@@ -1,12 +1,20 @@
 import { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SubscriptionUsageBadge } from '../src/client/SubscriptionUsageBadge.js'
-import type { SubscriptionUsageBadgeInjected } from '../src/client/SubscriptionUsageBadge.js'
+import type {
+  ModelSelection,
+  SubscriptionUsageBadgeInjected,
+} from '../src/client/SubscriptionUsageBadge.js'
+import { SubagentSubscriptionUsageBadge } from '../src/client/SubagentSubscriptionUsageBadge.js'
 import { SubscriptionsSection } from '../src/client/SubscriptionsSection.js'
 import { UsageBadgeDisplaySetting } from '../src/client/UsageBadgeDisplaySetting.js'
 import { en, zh } from '../src/client/locales.js'
 import { USAGE_BADGE_REFRESH_EVENT } from '../src/client/usage-badge-preferences.js'
 import { useSubscriptionAnchoredPosition } from '../src/client/useSubscriptionAnchoredPosition.js'
+
+const pageParams = new URLSearchParams(window.location.search)
+const headerMode = pageParams.has('header')
+const fixtureCss = `:root { font-family: system-ui; --dsw-alias-bg-layer-1: #f3f4f6; --dsw-alias-bg-layer-2: #fff; --dsw-specific-menu: #fff; --dsw-elevation-prominent: 0 4px 20px #0003; --dsw-menu-backdrop-filter: none; --dsw-alias-label-primary: #171717; --dsw-alias-label-secondary: #444; --dsw-alias-label-tertiary: #666; --dsw-alias-label-dimmed: #888; --dsw-alias-border-l2: #ddd; --dsw-alias-border-l4: #eee; --dsw-alias-state-success-primary: #198754; --dsw-alias-state-error-primary: #cf222e; --dsw-alias-state-warn-label: #9a6700; } body { margin: 0; background: #f3f4f6; } button, select { font: inherit; }`
 
 const selections = {
   api: { provider: 'deepseek', model: 'deepseek-chat' },
@@ -17,7 +25,7 @@ const selections = {
 let selection = selections.api
 let googleModels: string[] | undefined
 let failGoogleUsage = false
-let showExternal = false
+let showExternal = headerMode
 let noAccounts = false
 let reads = 0
 let statusCalls = 0
@@ -42,7 +50,7 @@ const rpc = {
   call: async (
     _channel: string,
     method: string,
-    payload: { provider?: string },
+    payload: { provider?: string; account?: string },
   ) => {
     if (method.endsWith('.status'))
       document.documentElement.dataset.statusCalls = String(++statusCalls)
@@ -56,7 +64,12 @@ const rpc = {
             codex: {
               accounts: noAccounts
                 ? []
-                : [{ key: 'codex-test', isDefault: true }],
+                : headerMode
+                  ? [
+                      { key: 'codex-test', isDefault: true },
+                      { key: 'codex-other', isDefault: false },
+                    ]
+                  : [{ key: 'codex-test', isDefault: true }],
             },
             grok: {
               accounts: noAccounts
@@ -93,7 +106,12 @@ const rpc = {
               : [
                   {
                     kind: 'weekly',
-                    usedPercent: payload.provider === 'codex' ? 13 : 25,
+                    usedPercent:
+                      payload.provider === 'codex'
+                        ? payload.account === 'codex-other'
+                          ? 99
+                          : 13
+                        : 25,
                   },
                 ],
         },
@@ -237,6 +255,130 @@ function AnchorFallbackFixture() {
   )
 }
 
+const headerRoutes = {
+  api: { provider: 'deepseek', model: 'deepseek-chat' },
+  codex: { provider: 'codex', model: 'gpt-test' },
+  grok: { provider: 'grok', model: 'grok-test' },
+  magpie: { provider: 'magpie', model: 'magpie-claude' },
+  external: { provider: 'opencode-go', model: 'opencode-test' },
+} satisfies Record<string, ModelSelection>
+
+function headerChat(routes: ModelSelection[] | undefined) {
+  return {
+    nodes: {
+      values: () => [
+        { kind: 'turn-tail', anchorSeq: 1, data: { tokenUsage: { routes } } },
+      ],
+    },
+  }
+}
+
+let headerConversationCalls = 0
+
+/** Real React/DOM with fixture hooks and RPCs, not a host subagent session. */
+function HeaderFixture() {
+  const [chat, setChat] = useState(() => headerChat([headerRoutes.codex]))
+  const [addressed, setAddressed] = useState(true)
+  const [listed, setListed] = useState(true)
+  const t = (key: keyof typeof en, params?: Record<string, unknown>) =>
+    en[key].replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? ''))
+  const props = {
+    sessionId: 'header',
+    useSession: (select: (snapshot: unknown) => unknown) =>
+      select({ subagent: addressed ? {} : null }),
+    useSessions: (select: (state: unknown) => unknown) =>
+      select({ byId: { header: { origin: listed ? 'subagent' : 'root' } } }),
+    useConversation: (select: (state: unknown) => unknown) => {
+      headerConversationCalls += 1
+      document.documentElement.dataset.headerConversationCalls = String(
+        headerConversationCalls,
+      )
+      const key = select({ views: new Map([['chat', chat]]) })
+      if (typeof key === 'string')
+        document.documentElement.dataset.headerRouteKey = key
+      else delete document.documentElement.dataset.headerRouteKey
+      return key
+    },
+  } as unknown as Parameters<typeof SubagentSubscriptionUsageBadge>[0]
+  const rootProps = {
+    sessionId: 'root',
+    useSession: (select: (snapshot: unknown) => unknown) =>
+      select({ subagent: null }),
+    useSessions: (select: (state: unknown) => unknown) =>
+      select({ byId: { root: { origin: 'root' } } }),
+    useConversation: () => {
+      throw new Error('root header subscribed to conversation')
+    },
+  } as unknown as Parameters<typeof SubagentSubscriptionUsageBadge>[0]
+  return (
+    <>
+      <style>{fixtureCss}</style>
+      <div
+        data-header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: 12,
+          borderBottom: '1px solid #ddd',
+        }}
+      >
+        <strong>Subagent header</strong>
+        <SubagentSubscriptionUsageBadge {...props} rpc={rpc} t={t} />
+      </div>
+      <div data-root-header>
+        <SubagentSubscriptionUsageBadge {...rootProps} />
+      </div>
+      <div data-composer-stats />
+      <div data-header-poll-probe>
+        <SubscriptionUsageBadge
+          headerPlacement
+          selectedModel={headerRoutes.grok}
+          currentModel={async () => {
+            document.documentElement.dataset.headerModelReads = 'called'
+            return headerRoutes.grok
+          }}
+        />
+      </div>
+      {Object.entries(headerRoutes).map(([name, route]) => (
+        <button key={name} onClick={() => setChat(headerChat([route]))}>
+          Route {name}
+        </button>
+      ))}
+      <button onClick={() => setChat(headerChat(undefined))}>
+        Missing route
+      </button>
+      <button onClick={() => setChat((previous) => ({ ...previous }))}>
+        Same route
+      </button>
+      <button
+        onClick={() => {
+          setAddressed(true)
+          setListed(false)
+        }}
+      >
+        Addressed only
+      </button>
+      <button
+        onClick={() => {
+          setAddressed(false)
+          setListed(true)
+        }}
+      >
+        Listed only
+      </button>
+      <button
+        onClick={() => {
+          setAddressed(false)
+          setListed(false)
+        }}
+      >
+        Root identity
+      </button>
+    </>
+  )
+}
+
 function App() {
   const [locale, setLocale] = useState<'en' | 'zh'>('en')
   const [rotationMs, setRotationMs] = useState(10_000)
@@ -248,7 +390,7 @@ function App() {
     )
   return (
     <>
-      <style>{`:root { font-family: system-ui; --dsw-alias-bg-layer-1: #f3f4f6; --dsw-alias-bg-layer-2: #fff; --dsw-specific-menu: #fff; --dsw-elevation-prominent: 0 4px 20px #0003; --dsw-menu-backdrop-filter: none; --dsw-alias-label-primary: #171717; --dsw-alias-label-secondary: #444; --dsw-alias-label-tertiary: #666; --dsw-alias-label-dimmed: #888; --dsw-alias-border-l2: #ddd; --dsw-alias-border-l4: #eee; --dsw-alias-state-success-primary: #198754; --dsw-alias-state-error-primary: #cf222e; --dsw-alias-state-warn-label: #9a6700; } body { margin: 0; background: #f3f4f6; } button, select { font: inherit; }`}</style>
+      <style>{fixtureCss}</style>
       <button onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}>
         Locale
       </button>
@@ -330,7 +472,9 @@ function App() {
   )
 }
 createRoot(document.getElementById('root')!).render(
-  new URLSearchParams(window.location.search).has('anchor') ? (
+  pageParams.has('header') ? (
+    <HeaderFixture />
+  ) : pageParams.has('anchor') ? (
     <AnchorFallbackFixture />
   ) : (
     <App />
