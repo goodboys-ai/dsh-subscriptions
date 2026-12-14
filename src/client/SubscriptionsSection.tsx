@@ -11,11 +11,18 @@
  * 'settings.subscriptions' namespace. Buttons and inputs take the
  * native settings vocabulary with shared, scoped control states.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
 import { en } from './locales.js'
-import { resetActionBlock } from './reset-action.js'
+import {
+  resetActionBlock,
+  resetActionTarget,
+  resetConfirmationPercents,
+  resetConfirmationWarningKey,
+  resetConsumeMessageKey,
+} from './reset-action.js'
+import type { ResetConfirmationDetails } from './reset-action.js'
 import { visibleUsageWindows } from './usage-window-filter.js'
 import { ProviderAccountManager } from './ProviderAccountManager.js'
 import { providerSettingsCss } from './provider-settings-styles.js'
@@ -86,6 +93,18 @@ const CLIENT_VERSION_SOURCES: Record<ClientVersionSource, SubscriptionsKey> = {
 interface StatusResponse {
   providers: Record<SubscriptionProvider, ProviderStatus>
 }
+
+interface StatusPreview {
+  providers?: StatusResponse['providers']
+}
+
+/** Last displayable status per RPC identity, held only in browser memory. */
+const statusPreviews = new WeakMap<
+  SubscriptionsSectionInjected['rpc'],
+  StatusPreview
+>()
+const pendingStatuses: Partial<Record<SubscriptionProvider, ProviderStatus>> =
+  {}
 
 /** One rate-limit window as answered by the `usage` endpoint. */
 export interface UsageWindow {
@@ -408,9 +427,17 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const t = props.t ?? fallbackTranslate
   const quotaMode = useQuotaDisplayMode()
   const quotaNow = useQuotaClock()
-  const [statuses, setStatuses] = useState<
-    Partial<Record<SubscriptionProvider, ProviderStatus>>
-  >({})
+  const [statuses, setStatuses] = useState(pendingStatuses)
+  const statusPending = statuses === pendingStatuses
+  const preview = useMemo(() => {
+    if (rpc === undefined) return {}
+    const existing = statusPreviews.get(rpc) ?? {}
+    statusPreviews.set(rpc, existing)
+    return existing
+  }, [rpc])
+  const displayedStatuses = statusPending
+    ? (preview.providers ?? statuses)
+    : statuses
   const [errors, setErrors] = useState<
     Partial<Record<SubscriptionProvider, string>>
   >({})
@@ -440,13 +467,14 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const [observedAt, setObservedAt] = useState<Record<string, number>>({})
   const [usageErrors, setUsageErrors] = useState<Record<string, string>>({})
   const [usageLoading, setUsageLoading] = useState<Record<string, boolean>>({})
-  const [resetConfirmation, setResetConfirmation] = useState<{
-    account: string
-    ticket: string
-    expiresAt: number
-    creditExpiresAt?: number
-    weeklyUsedPercent: number
-  }>()
+  const [resetConfirmation, setResetConfirmation] = useState<
+    ResetConfirmationDetails & {
+      account: string
+      ticket: string
+      expiresAt: number
+      creditExpiresAt?: number
+    }
+  >()
   const [resetBusy, setResetBusy] = useState(false)
   const [resetAcknowledged, setResetAcknowledged] = useState(false)
   const [resetMessage, setResetMessage] = useState('')
@@ -501,10 +529,14 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       // the action paths report their own errors. But staying silent turns a
       // persistent failure into an endless "Checking…" — show it instead.
       const message = error instanceof Error ? error.message : String(error)
+      if (!mountedRef.current) return
+      delete preview.providers
+      setStatuses(pendingStatuses)
       for (const { id } of PROVIDERS) setProviderError(id, message)
       return
     }
     if (!mountedRef.current) return
+    preview.providers = response.providers
     setStatuses(response.providers)
     const signature = PROVIDERS.map(
       ({ id }) =>
@@ -531,7 +563,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         })
       }
     }
-  }, [rpc, stopPolling, setProviderError])
+  }, [rpc, preview, stopPolling, setProviderError])
 
   const startPolling = useCallback(
     (provider: SubscriptionProvider): void => {
@@ -657,8 +689,11 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     setResetBusy(true)
     setResetConfirmation(undefined)
     try {
-      await callSubscriptionsAuth(rpc, 'consumeReset', { account, ticket })
-      setResetMessage(t('resetUseSuccess'))
+      const result = await callSubscriptionsAuth<{
+        ok?: boolean
+        outcome?: 'reset' | 'nothing_to_reset'
+      }>(rpc, 'consumeReset', { account, ticket })
+      setResetMessage(t(resetConsumeMessageKey(result)))
     } catch (error) {
       setResetMessage(messageOf(error))
     } finally {
@@ -856,12 +891,17 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       <p style={styles.intro}>{t('intro')}</p>
       <UsageBadgeDisplaySetting t={t} />
       {PROVIDERS.map(({ id, name }) => {
-        const status = statuses[id]
+        const status = displayedStatuses[id]
         const busy = status?.busy === true
         const deviceCode = deviceCodes[id]
         const accounts = status?.accounts ?? []
         return (
-          <div key={id} style={styles.card}>
+          <fieldset
+            key={id}
+            disabled={statusPending}
+            aria-busy={statusPending && errors[id] === undefined}
+            style={{ ...styles.card, minWidth: 0, margin: 0 }}
+          >
             <div style={styles.cardHeader}>
               <span style={{ ...styles.dot, background: dotColor(status) }} />
               <span style={styles.name}>{name}</span>
@@ -894,11 +934,10 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
               const sortedCredits = [...(usage?.resetCredits ?? [])].sort(
                 (a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity),
               )
-              const nextReset = sortedCredits.find(
-                (c) => c.expiresAt === undefined || c.expiresAt > Date.now(),
-              )
+              const now = Date.now()
+              const nextReset = resetActionTarget(sortedCredits, now)
               const resetBlock = usage
-                ? resetActionBlock(usage)
+                ? resetActionBlock(usage, now)
                 : 'resetUseRefresh'
               const resetDisabled = resetBusy || resetBlock !== undefined
               // Providers without a usage endpoint answer supported:false — no block.
@@ -1179,7 +1218,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
                 </div>
               </details>
             )}
-          </div>
+          </fieldset>
         )
       })}
       <OllamaCard rpc={rpc} t={t} />
@@ -1228,12 +1267,12 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
                 (a) => a.key === resetConfirmation.account,
               )?.account ?? resetConfirmation.account}
             </p>
-            <div style={{ ...styles.usageMeta, gap: 12 }}>
-              <span>{t('usageWeekly')}</span>
-              <strong>
-                {Math.round(resetConfirmation.weeklyUsedPercent)}%
-              </strong>
-            </div>
+            {resetConfirmationPercents(resetConfirmation).map((row) => (
+              <div key={row.labelKey} style={{ ...styles.usageMeta, gap: 12 }}>
+                <span>{t(row.labelKey)}</span>
+                <strong>{Math.round(row.usedPercent)}%</strong>
+              </div>
+            ))}
             <div style={styles.usageMeta}>
               <span>
                 {resetConfirmation.creditExpiresAt === undefined
@@ -1246,7 +1285,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
               </span>
             </div>
             <p style={{ ...styles.statusLine, margin: '4px 0' }}>
-              {t('resetUseWarning')}
+              {t(resetConfirmationWarningKey(resetConfirmation))}
             </p>
             <label
               style={{

@@ -36,6 +36,7 @@ import {
   refreshClaudeSynced,
 } from './auth/claude-code-creds.js'
 import { ResetRedemption } from './providers/reset-redemption.js'
+import type { ResetConsumeOutcome } from './providers/reset-redemption.js'
 import { BadRequest, registerAuthRpc } from './auth/rpc.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { ExternalUsageController } from './providers/external-usage-controller.js'
@@ -688,10 +689,10 @@ export class SubscriptionsAuthController implements AuthController {
     account: string,
     ticket: string,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<ResetConsumeOutcome> {
     if (!this.resetRedemption)
       throw new BadRequest('Reset redemption unavailable')
-    await this.resetRedemption.redeem(
+    return this.resetRedemption.redeem(
       account,
       ticket,
       AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
@@ -1940,7 +1941,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async (account, creditId, requestId, signal) => {
       if (!codexTokens) throw new BadRequest('Codex unavailable')
-      await consumeCodexResetCredit(
+      return consumeCodexResetCredit(
         await codexTokens.session(account),
         creditId,
         requestId,

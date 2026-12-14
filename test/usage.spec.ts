@@ -797,10 +797,12 @@ test('usage(): with no pool tracker (pool disabled), every call hits the raw fet
 test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous outcomes', async () => {
   let submissions = 0
   let ambiguous = false
+  let noop = false
   let invalidations = 0
   const redemption = new ResetRedemption(
     async () => ({
       supported: true,
+      plan: 'plus',
       windows: [
         { kind: 'weekly', usedPercent: 92, resetsAt: Date.now() + 120_000 },
       ],
@@ -812,7 +814,10 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
       assert.match(request, /^[0-9a-f-]{36}$/)
       assert.equal(signal.aborted, false)
       submissions++
+      if (noop) return 'nothing_to_reset'
       if (ambiguous) throw new Error('lost response')
+      return 'reset'
+      return 'reset'
     },
     () => {
       invalidations++
@@ -867,17 +872,32 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
       { account: 'a1', ticket: confirmation.ticket },
       signal,
     ),
-    { ok: true, value: { ok: true } },
+    { ok: true, value: { ok: true, outcome: 'reset' } },
   )
   assert.equal(submissions, 1)
   assert.equal(invalidations, 1)
   const again = await fake.handler('prepareReset', { account: 'a1' }, signal)
   assert.equal(again.ok, true)
   if (!again.ok) return
+  noop = true
+  assert.deepEqual(
+    await fake.handler(
+      'consumeReset',
+      { account: 'a1', ticket: (again.value as { ticket: string }).ticket },
+      signal,
+    ),
+    { ok: true, value: { ok: true, outcome: 'nothing_to_reset' } },
+  )
+  assert.equal(invalidations, 2)
+  // The no-op did not park the account, so a later reset can be prepared.
+  noop = false
   ambiguous = true
+  const third = await fake.handler('prepareReset', { account: 'a1' }, signal)
+  assert.equal(third.ok, true)
+  if (!third.ok) return
   const failed = await fake.handler(
     'consumeReset',
-    { account: 'a1', ticket: (again.value as { ticket: string }).ticket },
+    { account: 'a1', ticket: (third.value as { ticket: string }).ticket },
     signal,
   )
   assert.equal(failed.ok, false)
@@ -885,6 +905,6 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
   const blocked = await fake.handler('prepareReset', { account: 'a1' }, signal)
   assert.equal(blocked.ok, false)
   if (!blocked.ok) assert.match(blocked.error.message, /uncertain/)
-  assert.equal(submissions, 2)
-  assert.equal(invalidations, 2)
+  assert.equal(submissions, 3)
+  assert.equal(invalidations, 3)
 })

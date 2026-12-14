@@ -12,6 +12,7 @@ import type { ReactElement } from 'react'
 export type Node = ReactElement<Record<string, any>>
 type Slot = {
   value?: any
+  snapshot?: any
   deps?: readonly unknown[] | undefined
   cleanup?: (() => void) | undefined
 }
@@ -94,6 +95,43 @@ export class Component {
         const state = slot()
         state.value ??= { current: initial }
         return state.value
+      },
+      useMemo: (factory: () => unknown, deps: readonly unknown[]) => {
+        const state = slot()
+        if (
+          !state.deps ||
+          deps.some((dep, index) => !Object.is(dep, state.deps![index]))
+        ) {
+          state.deps = deps
+          state.value = factory()
+        }
+        return state.value
+      },
+      useCallback: (fn: unknown, deps: readonly unknown[]) => {
+        const state = slot()
+        if (
+          !state.deps ||
+          deps.some((dep, index) => !Object.is(dep, state.deps![index]))
+        ) {
+          state.deps = deps
+          state.value = fn
+        }
+        return state.value
+      },
+      useSyncExternalStore: (
+        subscribe: (listener: () => void) => () => void,
+        getSnapshot: () => unknown,
+      ) => {
+        const state = slot()
+        state.snapshot ??= getSnapshot()
+        effect(() => {
+          const update = (): void => {
+            state.snapshot = getSnapshot()
+            this.dirty = true
+          }
+          return subscribe(update)
+        }, [])
+        return state.snapshot
       },
       useEffect: effect,
       useId: () => {

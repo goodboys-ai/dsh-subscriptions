@@ -14,6 +14,7 @@ import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { PROVIDER_IDS, type ProviderId } from './store.js'
 import type { ProviderUsage } from '../providers/common.js'
+import type { ResetConsumeOutcome } from '../providers/reset-redemption.js'
 import type { CliVersion } from '../providers/npm-cli-version.js'
 import { EXTERNAL_USAGE_SOURCES } from '../providers/external-usage-controller.js'
 import type {
@@ -187,7 +188,7 @@ export interface AuthController {
     account: string,
     ticket: string,
     signal: AbortSignal,
-  ): Promise<void>
+  ): Promise<ResetConsumeOutcome>
   /** Current status of one provider. */
   status(provider: ProviderId): Promise<ProviderStatus>
   /**
@@ -789,15 +790,16 @@ async function dispatch(
       return ok(
         await controller.prepareReset(readString(payload, 'account'), signal),
       )
-    case 'consumeReset':
+    case 'consumeReset': {
       if (!controller.consumeReset)
         throw new BadRequest('Reset redemption unavailable')
-      await controller.consumeReset(
+      const outcome = await controller.consumeReset(
         readString(payload, 'account'),
         readString(payload, 'ticket'),
         signal,
       )
-      return ok({ ok: true })
+      return ok({ ok: true, outcome })
+    }
     case 'image':
       return ok(await controller.readImage(readImageRef(payload), signal))
     case 'video':

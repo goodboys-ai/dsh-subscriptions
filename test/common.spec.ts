@@ -364,7 +364,7 @@ for (const site of parseSites) {
         tokenPayload.access_token,
       )
     } else if (site.origin === 'codex consume reset')
-      assert.equal(result, undefined)
+      assert.equal(result, 'reset')
     else assert.ok(result !== undefined)
   })
 }

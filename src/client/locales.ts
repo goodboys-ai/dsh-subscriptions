@@ -150,7 +150,13 @@ export const en = {
   resetUseButton: 'Use…',
   resetUseChecking: 'Checking…',
   resetUseGuard:
-    'You can use this reset when weekly usage reaches at least 80%.',
+    'You can use this reset when weekly usage reaches at least 80%, or when the 5-hour window is at 100% and the selected reset expires within 3 days.',
+  resetUseGuardPro:
+    'On Pro plans, you can use this reset when weekly usage reaches at least 80%.',
+  resetUseGuardGo:
+    'On Go plans, you can use this reset when monthly usage reaches at least 80%.',
+  resetUsePlanUnknown:
+    'This account’s plan is missing or unsupported for manual reset.',
   resetUseRestart:
     'Reset details are missing. Restart DSH, reload this page, then refresh usage.',
   resetUseRefresh:
@@ -160,9 +166,17 @@ export const en = {
   resetUseConfirmTitle: 'Confirm full reset',
   resetUseWarning:
     'This consumes one credit and resets weekly + 5-hour limits. This interface cannot undo it. Confirmation expires in 60 seconds.',
+  resetUseWarningPro:
+    'This consumes one credit and resets only the weekly allowance. It cannot be undone. Confirmation expires in 60 seconds.',
+  resetUseWarningGo:
+    'This consumes one credit and resets the monthly allowance. It cannot be undone. Confirmation expires in 60 seconds.',
   resetUseAcknowledge: 'I understand that one credit will be consumed.',
   resetUseConfirm: 'Consume 1 reset',
   resetUseSuccess: 'Reset confirmed. Usage refreshed.',
+  resetUseNoop:
+    'Nothing to reset. The selected credit was not spent. Usage refreshed.',
+  resetUseUnconfirmed:
+    'Reset outcome was not confirmed. Verify the account in Codex before retrying.',
   resetCreditFull: 'Full reset',
   resetCreditExpires: 'Expires {date}',
   resetCreditExpiryUnknown: 'Expiry date unavailable',
@@ -457,15 +471,24 @@ export const zh = {
   resetUseButton: '使用…',
   resetUseChecking: '正在检查…',
   resetUseGuard: '每周用量达到 80% 后才可使用此重置。',
+  resetUseGuardPro: 'Pro 套餐每周用量达到 80% 后才可使用此重置。',
+  resetUseGuardGo: 'Go 套餐每月用量达到 80% 后才可使用此重置。',
+  resetUsePlanUnknown: '该账号套餐缺失或不支持手动重置。',
   resetUseRestart: '缺少重置详情。请重启 DSH、重新加载页面并刷新用量。',
   resetUseRefresh: '请刷新用量以验证当前限制和重置可用性。',
   resetUseReady: '使用此最早到期的重置额度，操作前需要确认。',
   resetUseConfirmTitle: '确认完整重置',
   resetUseWarning:
     '将消耗一次额度并重置每周和 5 小时限制，无法撤销。确认将在 60 秒后过期。',
+  resetUseWarningPro:
+    '将消耗一次额度并仅重置每周限制，无法撤销。确认将在 60 秒后过期。',
+  resetUseWarningGo:
+    '将消耗一次额度并重置每月限制，无法撤销。确认将在 60 秒后过期。',
   resetUseAcknowledge: '我理解将消耗一次额度。',
   resetUseConfirm: '消耗一次重置',
   resetUseSuccess: '重置已确认，用量已刷新。',
+  resetUseNoop: '无需重置，所选额度未被消耗，用量已刷新。',
+  resetUseUnconfirmed: '重置结果未确认，请在 Codex 中核实账号后重试。',
   resetCreditFull: '完整重置',
   resetCreditExpires: '{date} 到期',
   resetCreditExpiryUnknown: '到期时间不可用',

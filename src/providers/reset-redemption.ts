@@ -1,11 +1,29 @@
 import { randomUUID } from 'node:crypto'
-import type { ProviderUsage } from './common.js'
+import type { ProviderUsage, ResetCredit } from './common.js'
+import {
+  classifyResetPlan,
+  freshCoveredPercents,
+  isCreditUnexpired,
+  resetEligibility,
+  selectResetCredit,
+  type ResetEligibilityBasis,
+  type ResetPlanGroup,
+} from '../reset-eligibility.js'
+import type { CodexResetConsumeOutcome } from './codex.js'
+
+export type ResetConsumeOutcome = CodexResetConsumeOutcome
 
 export interface ResetConfirmation {
   ticket: string
   expiresAt: number
   creditExpiresAt?: number
-  weeklyUsedPercent: number
+  /** Verified coverage bound to this ticket. */
+  planGroup: Exclude<ResetPlanGroup, 'unknown'>
+  /** Which covered allowance permitted the reset. */
+  basis: ResetEligibilityBasis
+  weeklyUsedPercent?: number
+  sessionUsedPercent?: number
+  monthlyUsedPercent?: number
 }
 
 /**
@@ -19,7 +37,12 @@ export interface ResetConfirmation {
 export class ResetRedemption {
   private tickets = new Map<
     string,
-    { account: string; creditId: string; expiresAt: number }
+    {
+      account: string
+      creditId: string
+      expiresAt: number
+      planGroup: ResetConfirmation['planGroup']
+    }
   >()
   private busy = new Set<string>()
   private uncertain = new Set<string>()
@@ -33,7 +56,7 @@ export class ResetRedemption {
       creditId: string,
       requestId: string,
       signal: AbortSignal,
-    ) => Promise<void>,
+    ) => Promise<ResetConsumeOutcome>,
     private readonly invalidate: (account: string) => void,
     /**
      * Stable identity for one real account: the same key the usage cache uses,
@@ -52,22 +75,49 @@ export class ResetRedemption {
     ) => Promise<string>,
   ) {}
 
-  private eligible(usage: ProviderUsage): number {
-    const weekly = usage.windows?.find(
-      (w) => w.kind === 'weekly' && w.scope === undefined,
-    )
-    if (
-      !weekly ||
-      !Number.isFinite(weekly.usedPercent) ||
-      weekly.usedPercent < 80 ||
-      weekly.resetsAt === undefined ||
-      weekly.resetsAt <= Date.now()
-    ) {
-      throw new Error('Reset blocked: fresh weekly usage must be at least 80%.')
-    }
+  private eligible(
+    usage: ProviderUsage,
+    now: number,
+    credit: ResetCredit | undefined,
+    reconfirm = false,
+  ): Pick<
+    ResetConfirmation,
+    | 'planGroup'
+    | 'basis'
+    | 'weeklyUsedPercent'
+    | 'sessionUsedPercent'
+    | 'monthlyUsedPercent'
+  > {
     if (usage.resetCreditsError)
       throw new Error('Reset credits could not be verified.')
-    return weekly.usedPercent
+    const basis = resetEligibility(usage, now, credit)
+    const planGroup = classifyResetPlan(usage.plan)
+    const suffix = reconfirm ? ' Start again to reconfirm.' : ''
+    if (basis === 'unknownPlan' || planGroup === 'unknown') {
+      throw new Error(
+        `Reset blocked: account plan is missing or unsupported for manual reset coverage.${suffix}`,
+      )
+    }
+    if (
+      basis !== 'weekly' &&
+      basis !== 'sessionExhausted' &&
+      basis !== 'monthly'
+    ) {
+      if (planGroup === 'pro') {
+        throw new Error(
+          `Reset blocked: on Pro plans, fresh weekly usage must be at least 80%.${suffix}`,
+        )
+      }
+      if (planGroup === 'go') {
+        throw new Error(
+          `Reset blocked: on Go plans, fresh monthly usage must be at least 80%.${suffix}`,
+        )
+      }
+      throw new Error(
+        `Reset blocked: fresh weekly usage must be at least 80%, or the 5-hour window must be exhausted with the selected reset credit expiring within 3 days.${suffix}`,
+      )
+    }
+    return { planGroup, basis, ...freshCoveredPercents(usage, planGroup, now) }
   }
 
   async prepare(
@@ -80,30 +130,31 @@ export class ResetRedemption {
         'Reset blocked: an operation is pending or its outcome is uncertain. Check Codex before retrying.',
       )
     const usage = await this.read(account, signal)
-    // Re-check after the read. A confirmation prepared while another client was
-    // redeeming would otherwise be minted against a park that has since been
-    // cleared, letting the next click spend a second credit.
+    const now = Date.now()
+    // A prepare that overlaps another client's redemption must not mint a
+    // ticket after the account has become pending or uncertain.
     if (this.busy.has(who) || this.uncertain.has(who))
       throw new Error(
         'Reset blocked: an operation is pending or its outcome is uncertain. Check Codex before retrying.',
       )
-    const weeklyUsedPercent = this.eligible(usage)
-    const credit = usage.resetCredits
-      ?.filter(
-        (c) => c.id && (c.expiresAt === undefined || c.expiresAt > Date.now()),
-      )
-      .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity))[0]
-    if (!credit?.id) throw new Error('No available reset credit.')
+    const credit = selectResetCredit(usage.resetCredits, now)
+    const eligibility = this.eligible(usage, now, credit)
+    if (!credit) throw new Error('No available reset credit.')
     for (const [key, value] of this.tickets)
-      if (value.account === who || value.expiresAt <= Date.now())
+      if (value.account === who || value.expiresAt <= now)
         this.tickets.delete(key)
     const ticket = randomUUID()
-    const expiresAt = Date.now() + 60_000
-    this.tickets.set(ticket, { account: who, creditId: credit.id, expiresAt })
+    const expiresAt = now + 60_000
+    this.tickets.set(ticket, {
+      account: who,
+      creditId: credit.id,
+      expiresAt,
+      planGroup: eligibility.planGroup,
+    })
     return {
       ticket,
       expiresAt,
-      weeklyUsedPercent,
+      ...eligibility,
       ...(credit.expiresAt === undefined
         ? {}
         : { creditExpiresAt: credit.expiresAt }),
@@ -114,7 +165,7 @@ export class ResetRedemption {
     account: string,
     ticket: string,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<ResetConsumeOutcome> {
     const who = await this.canonical(account, signal)
     const pending = this.tickets.get(ticket)
     this.tickets.delete(ticket)
@@ -125,29 +176,45 @@ export class ResetRedemption {
     this.busy.add(who)
     try {
       const usage = await this.read(account, signal)
+      const now = Date.now()
       // The ticket bounds how long the confirmation counts. A read that
       // outlives it must not go on to submit, so this comes first.
-      if (pending.expiresAt <= Date.now())
+      if (pending.expiresAt <= now)
         throw new Error('Confirmation expired. Start again.')
-      this.eligible(usage)
-      if (
-        !usage.resetCredits?.some(
-          (c) =>
-            c.id === pending.creditId &&
-            (c.expiresAt === undefined || c.expiresAt > Date.now()),
-        )
+      if (usage.resetCreditsError)
+        throw new Error('Reset credits could not be verified.')
+      const credit = usage.resetCredits?.find(
+        (candidate) =>
+          candidate.id === pending.creditId &&
+          isCreditUnexpired(candidate, now),
       )
-        throw new Error('The selected reset is no longer available.')
+      if (!credit)
+        throw new Error(
+          'The selected reset is no longer available. Start again to reconfirm.',
+        )
+      const checked = this.eligible(usage, now, credit, true)
+      if (checked.planGroup !== pending.planGroup)
+        throw new Error('Reset coverage changed. Start again to reconfirm.')
       // Mark before submission: no blind retry after transport or response ambiguity.
       this.uncertain.add(who)
+      let outcome: ResetConsumeOutcome
       try {
-        await this.consume(account, pending.creditId, randomUUID(), signal)
+        const raw = await this.consume(
+          account,
+          pending.creditId,
+          randomUUID(),
+          signal,
+        )
+        if (raw !== 'reset' && raw !== 'nothing_to_reset')
+          throw new Error('Unexpected reset consume outcome.')
+        outcome = raw
       } catch {
         throw new Error(
           'Reset outcome could not be confirmed. Do not retry or restart to bypass this block; verify credits and limits in Codex first.',
         )
       }
       this.uncertain.delete(who)
+      return outcome
     } finally {
       this.invalidate(who)
       this.busy.delete(who)
