@@ -26,6 +26,7 @@ import type {
   AttachmentStore,
   ImageAttachmentRef,
 } from '@deepseek-ai/dsh-attachment'
+import type { HostPathMapper } from './translate/resolved.js'
 import { OAuthFlowManager, type OAuthAttempt } from './auth/oauth-flow.js'
 import { DeviceFlowManager, type DeviceAttempt } from './auth/device-flow.js'
 import { readFile } from 'node:fs/promises'
@@ -1097,6 +1098,16 @@ export function apply(ctx: Context, config: Config): void {
   // this plugin's apply, so a one-time capture would stay undefined forever.
   const resolveAttachments = (): AttachmentStore | undefined =>
     ctx.get('attachments') as AttachmentStore | undefined
+  // Also late-bound: the filesystem provider maps an attachment's host path
+  // into the tool execution world, giving offload placeholders a read-only path.
+  const resolveHostPathMapper = (): HostPathMapper | undefined => {
+    const fs = ctx.get('fs') as
+      { processPathFromHostPath?: HostPathMapper } | undefined
+    const map = fs?.processPathFromHostPath
+    return typeof map === 'function'
+      ? (hostPath) => map.call(fs, hostPath)
+      : undefined
+  }
 
   // Ollama Cloud effective settings. The Settings card stores overrides; the
   // plugin config supplies the defaults, and `config.ollama.models` keeps its
@@ -1369,6 +1380,7 @@ export function apply(ctx: Context, config: Config): void {
           discovery: !overridden.has('claude'),
           onWarn,
           resolveAttachments,
+          resolveHostPathMapper,
           catalogStore: catalogStore('claude'),
           defaultEffortOf: (model: string) => defaultEffortOf('claude', model),
           contextWindowOf: (model) =>
@@ -1448,6 +1460,7 @@ export function apply(ctx: Context, config: Config): void {
           discovery: !overridden.has('copilot'),
           onWarn,
           resolveAttachments,
+          resolveHostPathMapper,
           // Durable catalog: capability metadata (per-model vision support,
           // context windows) survives restarts and network failures.
           catalogStore: catalogStore('copilot'),

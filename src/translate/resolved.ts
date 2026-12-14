@@ -116,6 +116,14 @@ export interface ImageRequestLimit {
   softBytes?: number
 }
 
+/** Execution-world read path of one image, used by offload placeholders. */
+export interface ImageAccess {
+  readonlyPath: string
+}
+
+/** Maps one absolute host path into the current tool execution world. */
+export type HostPathMapper = (hostPath: string) => string | undefined
+
 /**
  * Failure code a host's image-offload executor answers by replacing the oldest
  * retained images with text and retrying. Every host in our support window
@@ -139,18 +147,10 @@ export function hostSupportsImageOffload(): boolean {
   )
 }
 
-/**
- * How many of the oldest images still sent inline must be offloaded before
- * the resolved request fits `maxBase64Bytes` of image data; zero when it fits.
- * Images are counted depth-first in request order, skipping assistant
- * messages, the same order the host's executor selects occurrences in.
- * @param messages - the resolved request, after {@link resolveImages}.
- * @param maxBase64Bytes - the route's budget for all inline image data.
- */
-export function requiredImageOffloadCount(
+/** Retained inline input-image lengths in the host executor's request order. */
+function retainedInputImageLengths(
   messages: readonly TranslatableMessage[],
-  maxBase64Bytes: number,
-): number {
+): number[] {
   const lengths: number[] = []
   const visit = (blocks: readonly TranslatableBlock[]): void => {
     for (const block of blocks) {
@@ -162,6 +162,20 @@ export function requiredImageOffloadCount(
   for (const message of messages) {
     if (message.role !== 'assistant') visit(message.content)
   }
+  return lengths
+}
+
+/**
+ * How many of the oldest images still sent inline must be offloaded before
+ * the resolved request fits `maxBase64Bytes` of image data; zero when it fits.
+ * @param messages - the resolved request, after {@link resolveImages}.
+ * @param maxBase64Bytes - the route's budget for all inline image data.
+ */
+export function requiredImageOffloadCount(
+  messages: readonly TranslatableMessage[],
+  maxBase64Bytes: number,
+): number {
+  const lengths = retainedInputImageLengths(messages)
   let excess = lengths.reduce((sum, bytes) => sum + bytes, 0) - maxBase64Bytes
   let count = 0
   while (excess > 0 && count < lengths.length) {
@@ -169,6 +183,27 @@ export function requiredImageOffloadCount(
     count += 1
   }
   return count
+}
+
+/**
+ * Select the oldest images after a 413 without assuming a gateway-wide cap.
+ * Multiple inputs keep the newest image for one retry; a single input offloads.
+ * Zero retained inputs preserve the original HTTP error.
+ */
+export function reactiveImageOffloadCount(
+  messages: readonly TranslatableMessage[],
+): number {
+  const lengths = retainedInputImageLengths(messages)
+  if (lengths.length <= 1) return lengths.length
+  const total = lengths.reduce((sum, bytes) => sum + bytes, 0)
+  const targetDrop = Math.ceil(total / 2)
+  let dropped = 0
+  let count = 0
+  while (dropped < targetDrop && count < lengths.length - 1) {
+    dropped += lengths[count]!
+    count += 1
+  }
+  return Math.max(1, count)
 }
 
 /** Request-image target carrying every host generation's fields. */
@@ -228,6 +263,30 @@ export function imageRequestTarget(
   }
 }
 
+/** Resolve an offloaded image's read-only path when both providers expose one. */
+function offloadedImageAccess(
+  attachments: AttachmentStore | undefined,
+  mapHostPath: HostPathMapper | undefined,
+  ref: ImageAttachmentRef,
+): ImageAccess | undefined {
+  if (attachments === undefined || mapHostPath === undefined) return undefined
+  const resolve = (
+    llm as {
+      resolveImageAttachmentAccess?: (
+        store: AttachmentStore,
+        map: HostPathMapper,
+        ref: ImageAttachmentRef,
+      ) => ImageAccess | undefined
+    }
+  ).resolveImageAttachmentAccess
+  if (typeof resolve !== 'function') return undefined
+  try {
+    return resolve(attachments, mapHostPath, ref)
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Resolve every ImageBlock's attachment reference to inline base64 bytes.
  * Messages without images pass through unchanged. A request carrying an image
@@ -238,6 +297,7 @@ export function imageRequestTarget(
  * @param signal - cancellation for the storage reads.
  * @param limit - the route's outgoing image cap; oversized images are sent
  *   downscaled while the stored attachment and history stay untouched.
+ * @param mapHostPath - optional execution-world mapping for offload placeholders.
  * @returns the same messages with image blocks resolved for the translators.
  */
 export async function resolveImages(
@@ -245,6 +305,7 @@ export async function resolveImages(
   attachments: AttachmentStore | undefined,
   signal?: AbortSignal,
   limit?: ImageRequestLimit,
+  mapHostPath?: HostPathMapper,
 ): Promise<readonly TranslatableMessage[]> {
   const hasRetainedImage = (block: TranslatableBlock): boolean =>
     block.type === 'image'
@@ -311,14 +372,20 @@ export async function resolveImages(
       // when the original attachment is unreadable or no store is mounted.
       const format = (
         llm as {
-          offloadedImageText?: (ref: ImageAttachmentRef) => string
+          offloadedImageText?: (
+            ref: ImageAttachmentRef,
+            access?: ImageAccess,
+          ) => string
         }
       ).offloadedImageText
       return [
         {
           type: 'text',
           text:
-            format?.(block.attachment) ??
+            format?.(
+              block.attachment,
+              offloadedImageAccess(attachments, mapHostPath, block.attachment),
+            ) ??
             `[image omitted to fit request image limits; ${block.attachment.attachmentId}]`,
         },
       ]
