@@ -415,7 +415,9 @@ export async function fetchCodexResetCredits(
       const expiresAt = parseResetDate(credit.expires_at)
       return [
         {
-          ...(typeof credit.id === 'string' ? { id: credit.id } : {}),
+          ...(typeof credit.id === 'string' && credit.id.trim().length > 0
+            ? { id: credit.id }
+            : {}),
           ...(grantedAt === undefined ? {} : { grantedAt }),
           ...(expiresAt === undefined ? {} : { expiresAt }),
         },
@@ -424,6 +426,8 @@ export async function fetchCodexResetCredits(
   )
 }
 
+export type CodexResetConsumeOutcome = 'reset' | 'nothing_to_reset'
+
 /** Submit one explicit reset; ambiguous or unconfirmed responses throw without retry. */
 export async function consumeCodexResetCredit(
   session: CodexSession,
@@ -431,7 +435,7 @@ export async function consumeCodexResetCredit(
   requestId: string,
   fetchFn: FetchFn = hostFetch,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<CodexResetConsumeOutcome> {
   const response = await fetchFn(CODEX_RESET_CREDITS_URL + '/consume', {
     method: 'POST',
     headers: {
@@ -452,10 +456,11 @@ export async function consumeCodexResetCredit(
     response,
     'codex consume reset',
   )) as { code?: unknown }
-  if (payload?.code !== 'reset')
+  if (payload?.code !== 'reset' && payload?.code !== 'nothing_to_reset')
     throw new Error(
       'Reset was not confirmed. Verify the account in Codex before retrying.',
     )
+  return payload.code
 }
 
 /** One `rate_limit.*_window` object of the wham/usage payload (subset). */

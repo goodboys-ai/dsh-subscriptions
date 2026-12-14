@@ -742,6 +742,10 @@ export interface ProviderUsage {
   observedAt?: number
   /** Last refresh failed; cached numbers are display-only until recovery. */
   stale?: boolean
+  /** The latest recheck failed even though this fulfilled snapshot retains prior values. */
+  refreshFailed?: boolean
+  /** Earliest retry disclosed by the usage cache, when a failure cooldown is active. */
+  retryAt?: number
   /** False when the provider has no usage endpoint (grok); windows are absent then. */
   supported: boolean
   /** Usage windows in display order. */

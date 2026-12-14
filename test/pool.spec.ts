@@ -29,7 +29,12 @@ import type {
   PoolMemberRef,
   ProviderPoolSource,
 } from '../src/providers/pool-family.js'
-import { memberKey, PoolHealthRegistry } from '../src/providers/pool-health.js'
+import {
+  accountKey,
+  MAX_QUOTA_COOLDOWN_MS,
+  memberKey,
+  PoolHealthRegistry,
+} from '../src/providers/pool-health.js'
 import { PoolUsageTracker } from '../src/providers/pool-usage.js'
 import { httpLlmError, OAuthEndpointError } from '../src/providers/common.js'
 import type { ProviderUsage } from '../src/providers/common.js'
@@ -238,6 +243,7 @@ function makePool(
       provider: ProviderId,
       account: string,
     ) => (() => Promise<ProviderUsage>) | undefined
+    usageTtlMs?: number
     families?: Map<string, PoolDefinition>
     tiers?: Record<string, PoolMemberRef[]>
     defaultAccount?: string
@@ -245,7 +251,10 @@ function makePool(
   } = {},
 ): PoolHarness {
   const health = new PoolHealthRegistry()
-  const usage = new PoolUsageTracker(options.usage ?? (() => undefined))
+  const usage = new PoolUsageTracker(
+    options.usage ?? (() => undefined),
+    options.usageTtlMs,
+  )
   const warnings: string[] = []
   const pool = new PoolAdapter({
     adapters,
@@ -959,6 +968,7 @@ test('stream: a pre-chunk quota failure cools the whole account and fails over',
     true,
   )
   await usage.quotaFor(member)
+  // Selection and the attempt-level recheck share one fresh snapshot.
   assert.equal(usageCalls.length, 2)
 })
 
@@ -1014,6 +1024,7 @@ test('stream: a transient failure does not invalidate the usage snapshot', async
   assert.equal(usageCalls.length, 1)
   await collect(pool.stream(OPTIONS))
   await usage.quotaFor(member)
+  // A fresh snapshot is reused by selection and the attempt-level recheck.
   assert.equal(usageCalls.length, 1)
 })
 
@@ -1357,7 +1368,8 @@ test('stream: a single member keeps the shared safe message and gains the pool r
     }
     assert.equal(error.failure.status, 503)
     assert.equal(error.cause, undefined)
-    assert.equal(error.failure.providerRetryAfterMs, 60_000)
+    // A per-attempt quota recheck costs a millisecond before the hint is rebuilt.
+    assert.ok(Math.abs((error.failure.providerRetryAfterMs ?? 0) - 60_000) <= 5)
     return true
   })
   assert.deepEqual(codex.accounts, ['a1'])
@@ -1826,3 +1838,473 @@ test('resolveModel: a pool id equal to the catalog wire id cannot recurse', asyn
     'member resolution went through resolveOwnModel',
   )
 })
+
+function singleFamily(): Map<string, PoolDefinition> {
+  return new Map([
+    [
+      poolKey('codex', 'm'),
+      { members: [{ provider: 'codex', account: 'a1', model: 'm' }] },
+    ],
+  ])
+}
+
+test('select: fresh usage releases a contradicted long account park and rejoins failover', async () => {
+  const codex = new FakeAdapter(async function* (_options, account) {
+    if (account === 'a2')
+      yield* serveFail(new LlmError('secondary unavailable', 'TRANSPORT'))
+    else yield* serveOk(account)
+  })
+  const { pool, health, warnings } = makePool(
+    { codex },
+    {
+      usage: usageFetchers({
+        'codex/a1': windowUsage(30, 4 * 24 * 60 * 60_000),
+        'codex/a2': windowUsage(80, 4 * 24 * 60 * 60_000),
+      }),
+    },
+  )
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  const chunks = await collect(pool.stream(OPTIONS))
+  assert.deepEqual(codex.accounts, ['a2', 'a1'])
+  assert.equal((chunks[0] as { text: string }).text, 'a1')
+  assert.equal(health.isMemberAvailable('codex', 'a1', 'm'), true)
+  assert.ok(
+    warnings.some(
+      (message) => message.includes('released') && message.includes('a1'),
+    ),
+  )
+})
+
+test('select: corroborated exhaustion, auth and mixed blockers stay in force', async () => {
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  for (const reason of ['RATE_LIMIT', 'AUTH'] as const) {
+    const { pool, health } = makePool(
+      { codex },
+      {
+        usage: usageFetchers({
+          'codex/a1': windowUsage(
+            reason === 'RATE_LIMIT' ? 100 : 0,
+            4 * 24 * 60 * 60_000,
+          ),
+          'codex/a2': windowUsage(10, 4 * 24 * 60 * 60_000),
+        }),
+      },
+    )
+    health.markUnavailable(
+      accountKey('codex', 'a1'),
+      MAX_QUOTA_COOLDOWN_MS,
+      reason,
+      Date.now(),
+      {
+        retryAfterMs: 41 * 3_600_000,
+      },
+    )
+    const chunks = await collect(pool.stream(OPTIONS))
+    assert.equal((chunks[0] as { text: string }).text, 'a2')
+    assert.equal(health.isMemberAvailable('codex', 'a1', 'm'), false)
+  }
+  const { pool, health } = makePool({ codex })
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  health.markUnavailable(memberKey('codex', 'a1', 'm'), 60_000, 'SERVER')
+  await collect(pool.stream(OPTIONS))
+  assert.deepEqual(
+    health
+      .unavailableReasons(
+        new Set([accountKey('codex', 'a1'), memberKey('codex', 'a1', 'm')]),
+      )
+      .sort(),
+    ['RATE_LIMIT', 'SERVER'],
+  )
+})
+
+test('select: a short burst and missing fresh evidence cannot lift a long park', async () => {
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  for (const scenario of ['short', 'unsupported'] as const) {
+    const { pool, health } = makePool(
+      { codex },
+      {
+        families: singleFamily(),
+        ...(scenario === 'unsupported'
+          ? { usage: () => async () => ({ supported: false }) }
+          : {}),
+      },
+    )
+    health.markUnavailable(
+      accountKey('codex', 'a1'),
+      scenario === 'short' ? 90_000 : MAX_QUOTA_COOLDOWN_MS,
+      'RATE_LIMIT',
+      Date.now(),
+      scenario === 'short'
+        ? {}
+        : {
+            retryAfterMs: 41 * 3_600_000,
+          },
+    )
+    await assert.rejects(collect(pool.stream(OPTIONS)))
+    assert.equal(health.isMemberAvailable('codex', 'a1', 'm'), false)
+    assert.equal(codex.accounts.length, 0)
+  }
+})
+
+test('select: reconciliation cannot erase a newer auth block installed during lookup', async () => {
+  let started!: () => void
+  const lookupStarted = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  const { pool, health } = makePool(
+    { codex },
+    {
+      usage: () => () => {
+        started()
+        return gate.then(() => windowUsage(30, 4 * 24 * 60 * 60_000))
+      },
+    },
+  )
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  const streaming = collect(pool.stream(OPTIONS))
+  await lookupStarted
+  health.markUnavailable(accountKey('codex', 'a1'), 24 * 60 * 60_000, 'AUTH')
+  release()
+  const chunks = await streaming
+  assert.equal((chunks[0] as { text: string }).text, 'a2')
+  assert.equal(health.coolingRecord(accountKey('codex', 'a1'))?.reason, 'AUTH')
+})
+
+test('select: concurrent reconciliations of one record both complete without NO_ADAPTER', async () => {
+  let started!: () => void
+  const lookupStarted = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  const { pool, health } = makePool(
+    { codex },
+    {
+      families: singleFamily(),
+      usage: () => () => {
+        started()
+        return gate.then(() => windowUsage(30, 4 * 24 * 60 * 60_000))
+      },
+    },
+  )
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  const first = collect(pool.stream(OPTIONS))
+  const second = collect(pool.stream(OPTIONS))
+  await lookupStarted
+  release()
+  await Promise.all([first, second])
+  assert.equal(health.isMemberAvailable('codex', 'a1', 'm'), true)
+  assert.deepEqual(codex.accounts, ['a1', 'a1'])
+})
+
+test('stream: a 41h quota hint survives the capped internal re-probe', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 0 })
+  const resetMs = 41 * 3_600_000
+  const codex = new FakeAdapter(() =>
+    serveFail(
+      new LlmError('limited', 'RATE_LIMIT', {
+        providerRetryAfterMs: resetMs,
+      }),
+    ),
+  )
+  const { pool } = makePool(
+    { codex },
+    {
+      families: singleFamily(),
+      usage: () => async () => {
+        throw new Error('usage endpoint unavailable')
+      },
+    },
+  )
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
+      assert.ok(error instanceof LlmError)
+      assert.equal(error.code, 'RATE_LIMIT')
+      assert.equal(error.failure.providerRetryAfterMs, resetMs)
+      return true
+    })
+    t.mock.timers.tick(MAX_QUOTA_COOLDOWN_MS)
+  }
+  assert.deepEqual(codex.accounts, ['a1', 'a1'])
+})
+
+test('stream: recovery takes the latest member blocker before the earliest pool recovery', async () => {
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  const { pool, health } = makePool({ codex })
+  const now = Date.now()
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    41 * 3_600_000,
+    'RATE_LIMIT',
+    now,
+  )
+  health.markUnavailable(
+    memberKey('codex', 'a1', 'm'),
+    2 * MAX_QUOTA_COOLDOWN_MS,
+    'SERVER',
+    now,
+  )
+  health.markUnavailable(accountKey('codex', 'a2'), 60_000, 'RATE_LIMIT', now)
+  await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
+    assert.ok(error instanceof LlmError)
+    assert.ok(Math.abs((error.failure.providerRetryAfterMs ?? 0) - 60_000) <= 5)
+    return true
+  })
+  assert.equal(codex.calls, 0)
+})
+
+test('select: fresh evidence of 100% exhaustion stops all attempts even with displayed credits', async () => {
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  const { pool, health } = makePool(
+    { codex },
+    {
+      usage: usageFetchers({
+        codex: {
+          ...windowUsage(100, 4 * 24 * 60 * 60_000),
+          credits: [{ text: '100', kind: 'balance' }],
+        },
+      }),
+    },
+  )
+  for (const account of ['a1', 'a2']) {
+    // The fork deliberately has no paid-spillover route; credits do not weaken this guard.
+    health.markUnavailable(
+      accountKey('codex', account),
+      MAX_QUOTA_COOLDOWN_MS,
+      'RATE_LIMIT',
+      Date.now(),
+      {
+        retryAfterMs: 41 * 3_600_000,
+      },
+    )
+  }
+  await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
+    assert.ok(error instanceof LlmError)
+    assert.equal(error.code, QUOTA_EXCEEDED_CODE)
+    return true
+  })
+  assert.equal(codex.calls, 0)
+})
+
+for (const code of ['RATE_LIMIT', 'AUTH', 'TRANSPORT'] as const) {
+  test(`stream: an account-level ${code} blocks the next same-account model before its request`, async () => {
+    const attempts: string[] = []
+    const codex = new FakeAdapter((options, account) => {
+      attempts.push(`${account}/${options.model}`)
+      if (options.model === 'first') {
+        return serveFail(
+          new LlmError('first model rejected', code, {
+            providerRetryAfterMs: 41 * 3_600_000,
+          }),
+        )
+      }
+      return serveOk(account)
+    })
+    const { pool } = makePool(
+      { codex },
+      {
+        tiers: {
+          tier: [
+            { provider: 'codex', account: 'a', model: 'first' },
+            { provider: 'codex', account: 'a', model: 'second' },
+            { provider: 'codex', account: 'b', model: 'm' },
+          ],
+        },
+      },
+    )
+    await collect(pool.stream({ ...OPTIONS, model: 'tier' }))
+    assert.deepEqual(
+      attempts,
+      code === 'TRANSPORT' ? ['a/first', 'a/second'] : ['a/first', 'b/m'],
+    )
+  })
+}
+
+test('stream: an account that becomes exhausted after release is filtered before calling', async () => {
+  let usageCalls = 0
+  const codex = new FakeAdapter((_options, account) => serveOk(account))
+  const { pool, health, usage } = makePool(
+    { codex },
+    {
+      families: singleFamily(),
+      usage: () => async () =>
+        windowUsage(usageCalls++ === 0 ? 30 : 100, 4 * 24 * 60 * 60_000),
+    },
+  )
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  await usage.quotaFor({ provider: 'codex', account: 'a1', model: 'm' }, false)
+  usage.invalidate('codex', 'a1')
+  await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
+    assert.ok(error instanceof LlmError)
+    assert.equal(error.code, QUOTA_EXCEEDED_CODE)
+    return true
+  })
+  assert.equal(codex.calls, 0)
+})
+
+test('stream: the next candidate becoming 100 after the first failure is not called', async () => {
+  let b = 20
+  let invalidate = (): void => {}
+  const codex = new FakeAdapter((_options, account) => {
+    if (account === 'a1') {
+      b = 100
+      invalidate()
+      return serveFail(new LlmError('first failed', 'TRANSPORT'))
+    }
+    return serveOk(account)
+  })
+  const { pool, usage } = makePool(
+    { codex },
+    {
+      usage: (_provider, account) => async () =>
+        windowUsage(account === 'a2' ? b : 30, 4 * 24 * 60 * 60_000),
+    },
+  )
+  invalidate = () => usage.invalidate('codex', 'a2')
+  await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
+    assert.ok(error instanceof LlmError)
+    assert.equal(error.code, 'TRANSPORT')
+    return true
+  })
+  assert.deepEqual(codex.accounts, ['a1'])
+})
+
+test('stream: a released account becoming 100 during a slow sibling lookup is never called', async () => {
+  let a = 30
+  let started!: () => void
+  const lookupStarted = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const hooks = { invalidate: (): void => {} }
+  const codex = new FakeAdapter((_options, account) => {
+    if (account === 'a2')
+      return serveFail(new LlmError('sibling failed', 'TRANSPORT'))
+    return serveOk(account)
+  })
+  const { pool, health, usage } = makePool(
+    { codex },
+    {
+      usage: (_provider, account) => async () => {
+        if (account === 'a1') return windowUsage(a, 4 * 24 * 60 * 60_000)
+        started()
+        await gate
+        return windowUsage(20, 4 * 24 * 60 * 60_000)
+      },
+    },
+  )
+  hooks.invalidate = () => usage.invalidate('codex', 'a1')
+  health.markUnavailable(
+    accountKey('codex', 'a1'),
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    Date.now(),
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  const response = collect(pool.stream(OPTIONS))
+  await lookupStarted
+  a = 100
+  hooks.invalidate()
+  release()
+  await assert.rejects(response, (error: unknown) => {
+    assert.ok(error instanceof LlmError)
+    assert.equal(error.code, 'TRANSPORT')
+    return true
+  })
+  assert.deepEqual(codex.accounts, ['a2'])
+})
+
+for (const lag of [false, true]) {
+  test(`stream: an SWR candidate cannot use a stale 15% snapshot after it becomes 100 (slow sibling=${lag})`, async () => {
+    const a = 15
+    let started!: () => void
+    const lookupStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const codex = new FakeAdapter((_options, account) => serveOk(account))
+    const { pool, usage } = makePool(
+      { codex },
+      {
+        usageTtlMs: 10,
+        usage: (_provider, account) => async () => {
+          if (account === 'a') return windowUsage(a, 4 * 24 * 60 * 60_000)
+          if (lag) {
+            started()
+            await gate
+          }
+          return windowUsage(100, 4 * 24 * 60 * 60_000)
+        },
+      },
+    )
+    await usage.snapshotFor('codex', 'a')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const response = collect(pool.stream(OPTIONS))
+    if (lag) {
+      await lookupStarted
+      release()
+    }
+    await assert.rejects(response, (error: unknown) => {
+      assert.ok(error instanceof LlmError)
+      assert.equal(error.code, QUOTA_EXCEEDED_CODE)
+      return true
+    })
+    assert.equal(codex.calls, 0)
+  })
+}

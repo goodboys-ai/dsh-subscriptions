@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "f36de34aa00d68849c7dc7b3148607ec06f17085",
+    "sha": "6e92575788d6341b359735d35bc9679ebf593514",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-12-13",
+  "updatedAt": "2026-12-14",
   "entries": [
     {
       "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
@@ -1337,6 +1337,244 @@
         "browser": "test/subscription-usage-browser.mjs"
       },
       "reason": "Includes addressed and listed subagents, latest-tail last-route attribution, no fallback to stale routes, and root hook short-circuiting. Header placement disables the fork's retention and rotation while preserving composer, Magpie, external-source and default-account behavior."
+    },
+    {
+      "upstream": "5cc4cf8a3e9c67a74af319409a787e2eb92411f8",
+      "subject": "fix(copilot): offload oldest images on HTTP 413 and downscale oversized images (#254)",
+      "status": "ported",
+      "area": "copilot",
+      "forkCommits": ["7f6b92a"],
+      "evidence": {
+        "test": "test/image-request-limit.spec.ts"
+      },
+      "reason": "Adds a Copilot-only image cap, reactive 413-to-offload conversion on both wires, body cancellation and the optional read-only host-path placeholder. Claude keeps its proactive budget; pool routing still throws rather than retrying privately."
+    },
+    {
+      "upstream": "12f8add1f1593aeb267265fe58ce8a4748827621",
+      "subject": "fix(copilot): retry with the newest image before offloading it on HTTP 413",
+      "status": "ported",
+      "area": "copilot",
+      "forkCommits": ["7f6b92a"],
+      "evidence": {
+        "test": "test/image-request-limit.spec.ts"
+      },
+      "reason": "The final semantics are ported: multi-image requests offload at most N-1 so the newest image retries alone, a second 413 offloads one more, and an empty retained set returns the original HTTP_413."
+    },
+    {
+      "upstream": "1c07d38bffa22a412c14ccfc86ea1fe4bd65eeca",
+      "subject": "feat(pool): make single-account cooldown optional",
+      "status": "not-applicable",
+      "area": "pool",
+      "reason": "The fork already passes a single non-quota failure through without a pool wrapper. The optional cooldown switch is not adopted: a user could disable quota and authentication parking and burn paid usage or repeat dead logins."
+    },
+    {
+      "upstream": "17021e856f71da7fbb318a6e3edb50cddf0f72b6",
+      "subject": "fix(pool): cap quota cooldowns and reconcile them against usage (#258)",
+      "status": "ported",
+      "area": "pool",
+      "forkCommits": ["7797574", "1be4cb1"],
+      "evidence": {
+        "test": "test/pool.spec.ts"
+      },
+      "reason": "The initial cap and reconciliation behavior is ported only with its recorded final corrections; the unfixed initial patch could release a park from a stale or unrelated reading."
+    },
+    {
+      "upstream": "1f99b87e9d4ed4625a0ae9a187582c2fc97617bb",
+      "subject": "fix(pool): preserve retry hints and guard quota recovery after #258",
+      "status": "ported",
+      "area": "pool",
+      "forkCommits": ["7797574", "1be4cb1"],
+      "evidence": {
+        "test": "test/pool.spec.ts"
+      },
+      "reason": "Keeps the genuine 41h reset as the host hint while capping only the internal re-probe, releases by record id after a post-lookup health recheck, and rechecks health and exhaustion before every actual attempt."
+    },
+    {
+      "upstream": "7ef04697b6b7be54caf1d5ca9d3a704c14909133",
+      "subject": "Merge pull request #257 from xianglinah/pr/single-account-cooldown",
+      "status": "not-applicable",
+      "area": "pool",
+      "reason": "Merge integration for the single-account cooldown work plus an unrelated tooltip change; neither is adopted wholesale."
+    },
+    {
+      "upstream": "ac00b95a459d8ca8720884c54bc67ad8e66558ee",
+      "subject": "fix(ui): keep the confirmed cooldown preference across failed saves and late status responses",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Belongs to the optional cooldown switch and its settings UI, which this fork does not adopt."
+    },
+    {
+      "upstream": "25bdbb02b3b52348267c2c2a711c90ee5325eaaa",
+      "subject": "fix(pool): preserve retry deadlines and apply cooldown changes only after saving (#257)",
+      "status": "not-applicable",
+      "area": "pool",
+      "reason": "Depends on the cooldown switch. The fork keeps account quota and authentication parking always on, so these save-after-change and disabled-deadline semantics have no surface here."
+    },
+    {
+      "upstream": "efd7a8226d25d40be02c09ae712abd7992531f14",
+      "subject": "feat(usage): refresh quota on every status-bar pill click",
+      "status": "ported",
+      "area": "usage",
+      "forkCommits": ["6561312"],
+      "evidence": {
+        "test": "test/usage-refresh.spec.ts"
+      },
+      "reason": "Ported as part of the final refresh coordinator, including close-path refresh and a shared per-account floor rather than an unbounded network click per pill."
+    },
+    {
+      "upstream": "865115fa41b9ec6c133caa416ad4d4626105619e",
+      "subject": "fix(usage): preserve inference cooldowns and report failed refreshes",
+      "status": "ported",
+      "area": "usage",
+      "forkCommits": ["6561312"],
+      "evidence": {
+        "test": "test/usage-refresh.spec.ts"
+      },
+      "reason": "Ported with resetPoolHealth:false for badge reads, refreshFailed/retryAt metadata and a visible warning that retains last-known values."
+    },
+    {
+      "upstream": "c13a68e1abd3492e71b14da3b8f20255f7b60363",
+      "subject": "test(usage): pass the new controller arguments after rebasing onto v0.10.0",
+      "status": "not-applicable",
+      "area": "usage",
+      "reason": "Test-only rebase adjustment; the fork has its own controller fixtures."
+    },
+    {
+      "upstream": "1b66bc07de4e7cbfb5b69dc9ef2c5f124292f29c",
+      "subject": "Merge pull request #209 from Arrosam/feat/statusbar-click-refresh",
+      "status": "not-applicable",
+      "area": "usage",
+      "reason": "Merge integration for the click-refresh series; the cumulative behavior is represented by its final commits and 5f412368."
+    },
+    {
+      "upstream": "5f412368d87f614547427ab28212c5f56ca7057c",
+      "subject": "fix(usage): share badge refreshes, protect quota cooldowns and clear recovered errors after #209",
+      "status": "ported",
+      "area": "usage",
+      "forkCommits": ["6561312"],
+      "evidence": {
+        "test": "test/usage-refresh.spec.ts"
+      },
+      "reason": "Adds the shared round, cross-view join, per-account minute floor, no-pool tracker and per-account error recovery used by the final implementation."
+    },
+    {
+      "upstream": "2eed4a80af645745429368dec05844e363b424e2",
+      "subject": "feat(ui): optional compact quota bars and budget targets",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["6561312"],
+      "evidence": {
+        "test": "test/subscription-usage-badge.spec.ts"
+      },
+      "reason": "Ported as an opt-in compact style with verified timing and the existing text default; upstream hard-coded colors, clamping and kind-derived durations are not copied."
+    },
+    {
+      "upstream": "af732bb1f6d138f043036edc24c985f85ca3a398",
+      "subject": "Merge pull request #229 from FuLuTang/feature/compact-quota-bars",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Merge integration for the compact-bar contribution; the final guarded behavior is represented by 2eed4a80 and 2608ef5f."
+    },
+    {
+      "upstream": "2608ef5fea0859018d0804cf5118a092e8a11ff9",
+      "subject": "fix(ui): guard compact quota targets and announce selected preferences after #229",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["6561312"],
+      "evidence": {
+        "test": "test/subscription-usage-badge.spec.ts"
+      },
+      "reason": "Ported the default-account, verified-duration, stale/failed target, and accessible-preference guards; the upstream Menu rewrite does not apply to this native select."
+    },
+    {
+      "upstream": "33ba1773e5d35f9dfae8c8a085bbc499045053fd",
+      "subject": "fix(ui): make the usage tooltip readable in the light theme",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Targets the upstream Usage Dashboard tooltip, which this fork does not have; no equivalent surface exists to restyle."
+    },
+    {
+      "upstream": "030b59b2548fb4e4593dc7adbd0b73f420119810",
+      "subject": "fix(reset): allow reset when 5-hour window is exhausted and a credit expires soon (#253)",
+      "status": "not-applicable",
+      "area": "codex",
+      "reason": "Superseded by the final selected-card semantics in 5f8d919; the initial patch did not bind the exception to the exact ticket credit or plan coverage."
+    },
+    {
+      "upstream": "5f8d919f6030e9ff61afb2e5d7ac324ff8f298d0",
+      "subject": "fix(reset): bind redemption to the selected credit and plan coverage after #253",
+      "status": "ported",
+      "area": "codex",
+      "forkCommits": ["c61a777", "7c11584"],
+      "evidence": {
+        "test": "test/reset-redemption.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-10-04-codex-manual-reset.md"
+      },
+      "reason": "Ported selected-credit identity, expiry, plan coverage, 72h boundary, pre-submit recheck and nothing_to_reset no-op while preserving canonical accounts, ticket expiry and uncertain parking."
+    },
+    {
+      "upstream": "753297f5827b8da62c8db02cdcbb5f84cb08a413",
+      "subject": "Show the last subscription settings while reopening the page",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["c61a777", "7c11584"],
+      "evidence": {
+        "test": "test/settings-reopen.spec.ts"
+      },
+      "reason": "Ported only the connection-local status preview; pending and failed status never unlock account actions or trigger usage reads."
+    },
+    {
+      "upstream": "cb097a2cd98911968708bcbbdc5c911ac5fe5c50",
+      "subject": "Merge upstream subscription dashboard navigation into settings preview",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Depends on the unified dashboard and sidebar launcher, which remain separate pending designs."
+    },
+    {
+      "upstream": "9adbd9d00082d6bdb5ea3b5c8c8b13165ada61b1",
+      "subject": "Merge v0.10.0 into the settings reopen contribution",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Carries the Google AI Ultra migration, which remains a separate pending provider decision."
+    },
+    {
+      "upstream": "3f1ca1bd71fb106faa28a21dd1bd3bed578f43d2",
+      "subject": "Merge subscription provider additions into the settings reopen contribution",
+      "status": "not-applicable",
+      "area": "providers",
+      "reason": "Carries the Kimi/GLM/Qwen vertical slices; only the independently reviewed Kimi usage increment is adopted."
+    },
+    {
+      "upstream": "42f5abf0b54f6e8cd47397b6b82d868f3401697b",
+      "subject": "Merge pull request #255 from vb2250158/codex/subscriptions-settings-reopen",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Merge integration for the settings reopen contribution (#255); its 753297f5 preview and d1cb64b2 status gate are ported individually."
+    },
+    {
+      "upstream": "d1cb64b2edf021f65bf7e6cf150652186de0295d",
+      "subject": "fix(settings): require a successful status read before enabling account actions (#255)",
+      "status": "ported",
+      "area": "ui",
+      "forkCommits": ["c61a777", "7c11584"],
+      "evidence": {
+        "test": "test/settings-reopen.spec.ts"
+      },
+      "reason": "Cold, pending, failed and connection-changed statuses all disable account actions, drop stale previews, clear acknowledged resets and discard late responses."
+    },
+    {
+      "upstream": "6a093654f254f91f75905dd4fe79fdf538e3db68",
+      "subject": "chore: release v0.11.0 with DSH 0.3.0 RC compatibility",
+      "status": "not-applicable",
+      "area": "release",
+      "reason": "Upstream release versioning does not apply; the fork already supports the 0.3.0 RC line independently."
+    },
+    {
+      "upstream": "6e92575788d6341b359735d35bc9679ebf593514",
+      "subject": "chore: release v0.11.1",
+      "status": "not-applicable",
+      "area": "release",
+      "reason": "Upstream release versioning does not apply; the fork versions independently."
     }
   ]
 }

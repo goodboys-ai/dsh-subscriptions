@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.0 — 2026-12-14
+
+- **Copilot image requests recover from HTTP 413.** Both Copilot wires cap and downscale outgoing images, cancel the rejected response body, and hand the host an image-offload request. Multi-image requests offload at most N−1, choosing the oldest images whose bytes cover roughly half the retained budget, so the newest image retries alone; four equal images therefore offload two, not three. Each further 413 repeats this reduction through 8→4→2→1→0; an image set with nothing left returns the original HTTP 413. Claude's proactive budget and replay behavior are unchanged.
+- **Long quota cooldowns are re-examined with fresh usage.** Account-wide quota parking is capped internally at one hour while the provider's real reset stays the retry hint. Only fresh, applicable post-failure evidence clears a long park, with record identity and a post-lookup health recheck; short bursts, model-scoped, authentication, and mixed blockers stay in force. Every attempt rechecks health and current exhaustion, so an account that becomes 100% during a slow sibling lookup is never called. Paid-credit spillover remains disabled.
+- **Codex reset credits use the selected card and its plan coverage.** The 5-hour exception requires an exhausted 5-hour window, a selected credit expiring within 72 hours, and Plus/Business coverage; Pro is weekly-only, Go monthly-only, and unknown plans fail closed. The ticket is rechecked against the same credit, expiry, plan, and fresh usage before submission, and `nothing_to_reset` is a non-locking no-op.
+- **Settings reopen cannot act on stale state.** A cold or pending status disables account actions and reads no usage; a failed status drops the preview and clears any acknowledged reset; switching connections discards the old preview, ticket, and late responses.
+- **Usage checks are coordinated and optionally compact.** Opening or closing the pill starts at most one cache-bypassing round per account per minute, shared by sibling views and across tabs, with a spinner, warning, and last-known values on failure. Badge checks no longer clear inference health. An optional compact bar style uses only the explicit default account, verified 5-hour/7-day timing, and hides targets on stale or failed readings.
+- **Upstream review advanced to `6e925757` (2026-12-14).** The Usage Dashboard, sidebar preference, Google AI Ultra migration, GLM/Qwen vertical slices, and the optional pool-cooldown switch remain separate pending decisions.
+
 ## v0.6.1 — 2026-12-14
 
 - **DSH 0.3.0-rc.2 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.1`, and `0.3.0-rc.2`; `0.3.0-rc.1` stays as the newest minor line's transition entry. Peers remain `>=0.1.7-rc.2 <0.4.0-0`, with no dependency floor changes. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.

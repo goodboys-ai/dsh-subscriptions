@@ -8,6 +8,8 @@ import { registerHooks } from 'node:module'
 // replace that unused import alongside the CSS modules for Node rendering.
 const primitivesStub = `data:text/javascript,${encodeURIComponent(`
   export const IconDataOutlineRegular = () => null
+  export const IconLoadingOutlineRegular = () => null
+  export const IconWarningOutlineRegular = () => null
   export const useAnchoredPosition = () => ({})
   export const useDismissOnOutsidePointer = () => {}
 `)}`
@@ -28,6 +30,9 @@ const {
   AccountWindows,
   CodexExhaustionNotice,
   compactSegment,
+  compactQuotaRows,
+  compactQuotaColor,
+  budgetTargetTone,
   createCurrentModelReader,
   creditObservationStale,
   currentDisplay,
@@ -970,5 +975,101 @@ test('an invisible header reserves no seat while the composer keeps its locator'
   assert.match(
     renderToStaticMarkup(createElement(SubscriptionUsageBadge, {})),
     /<span[^>]*aria-hidden/,
+  )
+})
+
+const compactNow = 2_000_000_000_000
+function verifiedCompactDisplay() {
+  const d = display('codex', [
+    {
+      kind: 'session',
+      usedPercent: 65,
+      resetsAt: compactNow + 2 * 3600_000,
+      windowDurationMs: 5 * 3600_000,
+      fixedWindow: true,
+    },
+    {
+      kind: 'weekly',
+      usedPercent: 40,
+      startsAt: compactNow - 3.5 * 24 * 3600_000,
+      resetsAt: compactNow + 3.5 * 24 * 3600_000,
+    },
+  ])
+  d.accounts[0]!.observedAt = compactNow
+  return d
+}
+
+test('compact rows require an explicit default and verified standard shared windows', () => {
+  const d = verifiedCompactDisplay()
+  const rows = compactQuotaRows(d, compactNow, true)
+  assert.deepEqual(
+    rows.map((row) => [row.shortLabel, row.usedPercent, row.target]),
+    [
+      ['5h', 65, 40],
+      ['7d', 40, 50],
+    ],
+  )
+  d.accounts[0]!.isDefault = false
+  assert.deepEqual(compactQuotaRows(d, compactNow, true), [])
+})
+
+test('compact rows reject invalid percentages, scope and inferred or nonstandard durations', () => {
+  const invalid = display('codex', [
+    {
+      kind: 'session',
+      usedPercent: 110,
+      fixedWindow: true,
+      windowDurationMs: 5 * 3600_000,
+    },
+    {
+      kind: 'session',
+      usedPercent: -4,
+      fixedWindow: true,
+      windowDurationMs: 5 * 3600_000,
+    },
+    {
+      kind: 'session',
+      usedPercent: 10,
+      scope: 'model',
+      fixedWindow: true,
+      windowDurationMs: 5 * 3600_000,
+    },
+    {
+      kind: 'session',
+      usedPercent: 10,
+      fixedWindow: true,
+      windowDurationMs: 2 * 3600_000,
+    },
+    { kind: 'weekly', usedPercent: 10, windowDurationMs: 7 * 24 * 3600_000 },
+  ])
+  invalid.accounts[0]!.observedAt = compactNow
+  assert.deepEqual(compactQuotaRows(invalid, compactNow, true), [])
+})
+
+test('compact targets hide for stale or failed observations without changing the fill', () => {
+  const d = verifiedCompactDisplay()
+  for (const observation of [
+    { stale: true },
+    { refreshFailed: true },
+    { observedAt: compactNow - 6 * 60_000 },
+  ]) {
+    Object.assign(d.accounts[0]!, observation)
+    const row = compactQuotaRows(d, compactNow, true)[0]!
+    assert.equal(row.usedPercent, 65)
+    assert.equal(row.remainingPercent, 35)
+    assert.equal(row.target, undefined)
+  }
+})
+
+test('compact target tone and fill use fork presets and theme tokens', () => {
+  assert.equal(budgetTargetTone(40, 60, 'standard'), 'over')
+  assert.equal(budgetTargetTone(72, 60, 'standard'), 'safe')
+  assert.equal(budgetTargetTone(72, 60, 'relaxed'), 'near')
+  assert.equal(budgetTargetTone(40, 60, 'remaining'), 'safe')
+  const row = compactQuotaRows(verifiedCompactDisplay(), compactNow, true)[0]!
+  assert.match(compactQuotaColor(row, 'standard'), /^var\(--dsw-/)
+  assert.equal(
+    compactQuotaColor({ ...row, usedPercent: 95 }, 'standard'),
+    'var(--dsw-alias-state-error-primary)',
   )
 })

@@ -150,7 +150,13 @@ export const en = {
   resetUseButton: 'Use…',
   resetUseChecking: 'Checking…',
   resetUseGuard:
-    'You can use this reset when weekly usage reaches at least 80%.',
+    'You can use this reset when weekly usage reaches at least 80%, or when the 5-hour window is at 100% and the selected reset expires within 3 days.',
+  resetUseGuardPro:
+    'On Pro plans, you can use this reset when weekly usage reaches at least 80%.',
+  resetUseGuardGo:
+    'On Go plans, you can use this reset when monthly usage reaches at least 80%.',
+  resetUsePlanUnknown:
+    'This account’s plan is missing or unsupported for manual reset.',
   resetUseRestart:
     'Reset details are missing. Restart DSH, reload this page, then refresh usage.',
   resetUseRefresh:
@@ -160,9 +166,17 @@ export const en = {
   resetUseConfirmTitle: 'Confirm full reset',
   resetUseWarning:
     'This consumes one credit and resets weekly + 5-hour limits. This interface cannot undo it. Confirmation expires in 60 seconds.',
+  resetUseWarningPro:
+    'This consumes one credit and resets only the weekly allowance. It cannot be undone. Confirmation expires in 60 seconds.',
+  resetUseWarningGo:
+    'This consumes one credit and resets the monthly allowance. It cannot be undone. Confirmation expires in 60 seconds.',
   resetUseAcknowledge: 'I understand that one credit will be consumed.',
   resetUseConfirm: 'Consume 1 reset',
   resetUseSuccess: 'Reset confirmed. Usage refreshed.',
+  resetUseNoop:
+    'Nothing to reset. The selected credit was not spent. Usage refreshed.',
+  resetUseUnconfirmed:
+    'Reset outcome was not confirmed. Verify the account in Codex before retrying.',
   resetCreditFull: 'Full reset',
   resetCreditExpires: 'Expires {date}',
   resetCreditExpiryUnknown: 'Expiry date unavailable',
@@ -242,6 +256,22 @@ export const en = {
   usageBadgeModelCount: '{count} model quotas',
   usageBadgeModelUnavailable: 'Current model quota unavailable',
   usageBadgeMoreWindows: 'More quota windows ({count})',
+  usageBadgeRefreshing: 'Refreshing…',
+  usageBadgeRefreshFailed:
+    'Refresh failed: {message}. Showing the last known values.',
+  usageBadgeLatestQuotaUnavailable: 'Latest quota unavailable',
+  usageBadgeStyle: 'Status-bar style',
+  usageBadgeStyleText: 'Text percentages (default)',
+  usageBadgeStyleCompact: 'Compact quota bars',
+  usageBadgeStyleHint:
+    'Compact bars show only the default account’s verified shared 5-hour and 7-day windows. Other windows use the existing text display. Click for every account and model-specific quota.',
+  quotaDefaultAccount: 'default account',
+  budgetTargetTitle: 'Linear spending target',
+  budgetTargetValue: 'linear target {percent}%',
+  budgetTargetOn: 'Show target marker',
+  budgetTargetOff: 'Hide target marker',
+  budgetTargetHint:
+    'A display-only estimate from the disclosed window start or verified fixed duration and next reset. It is hidden when usage is stale or a refresh fails. It never changes routing or quota enforcement.',
   usageBadgeAllCodexExhausted:
     'All displayed Codex accounts report exhausted subscription quota. New requests stop before spending paid credits. After an external reset, use Settings > Subscriptions > Refresh to re-check usage.',
   speed: 'Speed',
@@ -457,15 +487,24 @@ export const zh = {
   resetUseButton: '使用…',
   resetUseChecking: '正在检查…',
   resetUseGuard: '每周用量达到 80% 后才可使用此重置。',
+  resetUseGuardPro: 'Pro 套餐每周用量达到 80% 后才可使用此重置。',
+  resetUseGuardGo: 'Go 套餐每月用量达到 80% 后才可使用此重置。',
+  resetUsePlanUnknown: '该账号套餐缺失或不支持手动重置。',
   resetUseRestart: '缺少重置详情。请重启 DSH、重新加载页面并刷新用量。',
   resetUseRefresh: '请刷新用量以验证当前限制和重置可用性。',
   resetUseReady: '使用此最早到期的重置额度，操作前需要确认。',
   resetUseConfirmTitle: '确认完整重置',
   resetUseWarning:
     '将消耗一次额度并重置每周和 5 小时限制，无法撤销。确认将在 60 秒后过期。',
+  resetUseWarningPro:
+    '将消耗一次额度并仅重置每周限制，无法撤销。确认将在 60 秒后过期。',
+  resetUseWarningGo:
+    '将消耗一次额度并重置每月限制，无法撤销。确认将在 60 秒后过期。',
   resetUseAcknowledge: '我理解将消耗一次额度。',
   resetUseConfirm: '消耗一次重置',
   resetUseSuccess: '重置已确认，用量已刷新。',
+  resetUseNoop: '无需重置，所选额度未被消耗，用量已刷新。',
+  resetUseUnconfirmed: '重置结果未确认，请在 Codex 中核实账号后重试。',
   resetCreditFull: '完整重置',
   resetCreditExpires: '{date} 到期',
   resetCreditExpiryUnknown: '到期时间不可用',
@@ -539,6 +578,21 @@ export const zh = {
   usageBadgeModelCount: '{count} 个模型配额',
   usageBadgeModelUnavailable: '当前模型暂无配额数据',
   usageBadgeMoreWindows: '更多配额窗口（{count}）',
+  usageBadgeRefreshing: '正在刷新…',
+  usageBadgeRefreshFailed: '刷新失败：{message}。显示上次获取的数值。',
+  usageBadgeLatestQuotaUnavailable: '最新额度暂不可用',
+  usageBadgeStyle: '状态栏显示样式',
+  usageBadgeStyleText: '文字百分比（默认）',
+  usageBadgeStyleCompact: '紧凑双进度条',
+  usageBadgeStyleHint:
+    '双进度条只显示默认账号有明确周期证据的 5 小时／7 天共享额度，其他窗口保留文字显示。点击可查看所有账号和按模型区分的额度。',
+  quotaDefaultAccount: '默认账号',
+  budgetTargetTitle: '预算目标线',
+  budgetTargetValue: '预算目标 {percent}%',
+  budgetTargetOn: '显示目标线',
+  budgetTargetOff: '隐藏目标线',
+  budgetTargetHint:
+    '仅根据已披露的开始时间或经验证的固定周期与下次重置时间估算。额度数据过期或刷新失败时隐藏，不影响路由与额度限制。',
   usageBadgeAllCodexExhausted:
     '当前显示的所有 Codex 账号都报告订阅额度已耗尽。新请求会在消耗付费额度前停止；外部额度重置后，请使用“设置 > 订阅 > 刷新”重新检查用量。',
   speed: '速度',

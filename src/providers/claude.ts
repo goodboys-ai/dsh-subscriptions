@@ -31,6 +31,7 @@ import {
   resolveImages,
 } from '../translate/resolved.js'
 import type { TranslatableMessage } from '../translate/resolved.js'
+import type { HostPathMapper } from '../translate/resolved.js'
 import {
   markMessageCache,
   streamAnthropic,
@@ -846,6 +847,8 @@ export interface ClaudeAdapterOptions {
   rateLimit?: RateLimitWait
   /** Resolve the attachment service per request; absent means image requests fail loudly. */
   resolveAttachments?: () => AttachmentStore | undefined
+  /** Resolve the execution filesystem's host-path mapper for offload placeholders. */
+  resolveHostPathMapper?: () => HostPathMapper | undefined
   /** Durable catalog store seeding capability metadata across restarts. */
   catalogStore?: CatalogPersistence
   /**
@@ -1421,6 +1424,7 @@ export class ClaudeAdapter extends LlmAdapter {
       this.options.resolveAttachments?.(),
       signal,
       CLAUDE_IMAGE_LIMIT,
+      this.options.resolveHostPathMapper?.(),
     )
     if (hostSupportsImageOffload()) {
       const offloadImages = requiredImageOffloadCount(

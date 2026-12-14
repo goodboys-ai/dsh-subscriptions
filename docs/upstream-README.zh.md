@@ -1,4 +1,4 @@
-<!-- 上游 V1ki/dsh-plugin-subscriptions README.zh.md 在 f36de34a（2026-12-13）的快照。同步状态见 docs/upstream-sync.md。 -->
+<!-- 上游 V1ki/dsh-plugin-subscriptions README.zh.md 在 6e925757（2026-12-14）的快照。同步状态见 docs/upstream-sync.md。 -->
 # dsh-plugin-subscriptions [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
 [English](README.md) | 中文
@@ -18,6 +18,8 @@
 **设置 → 订阅** 统一管理各服务商的登录/退出、实时额度窗口与客户端版本信息（设置页截图使用演示账号与目录数据）：
 
 ![订阅设置页](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/subscriptions.png)
+
+在同一连接中再次打开设置时，页面先显示上次读取的账号和代理状态。账号和代理配置各自刷新完成后，即可操作对应项。
 
 在 **编辑模型列表** 中集中配置模型显示开关、自定义显示名、默认推理档、上下文预算与 Codex 子代理默认速度，统一保存或取消：
 
@@ -40,6 +42,8 @@
 ![速度开关及其标准/快速菜单](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/speed-toggle.png)
 
 输入框下方的统计行会显示当前订阅模型对应服务商的紧凑**订阅用量**胶囊（切换至非订阅模型时自动隐藏）。点击可展开查看所有已登录服务商及账号（默认账号带星标）、重置时间、数据过期状态与 Codex credits 余额。**设置 → 订阅** 中的**状态栏额度显示**（仅显示当前订阅 / 不显示）、**额度百分比**（已用 / 剩余）与 **左侧边栏入口**（显示 / 不显示）均保存在浏览器本地并在同源标签页间同步，与设置页共享连接内内存缓存而不额外增加上游轮询；关闭侧边栏入口只隐藏那一行，页面与设置分区照常保留，可用同一张卡片里的 **打开用量看板** 回到看板 —— 缓存与刷新机制详见 [用量追踪与看板](docs/usage-tracking.zh.md)。
+
+点击胶囊展开或收起详情时，插件会查询所有支持额度查询的已登录账号。每分钟最多绕过一次五分钟缓存。重复点击会等待正在进行的刷新，或读取缓存。查询会遵守服务商的限流等待时间，并保留推理账号池的冷却状态。刷新时胶囊显示转圈图标，失败时保留上次的数值并显示警告。出错的账号全部恢复后，警告会自动消失。
 
 ![订阅用量胶囊展开后显示所有服务商与账号](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/usage-badge.png)
 
@@ -96,7 +100,7 @@
 
 ## 安装
 
-> **DSH 兼容性**：要求 DSH `>=0.2.0-rc.2`（不再支持 DSH `0.1.x`）。Peer 版本范围策略详见 [开发与兼容性指南](docs/development.zh.md)。
+> **DSH 兼容性**：最低版本为 DSH `0.2.0-rc.2`。插件 `0.11.0` 已在 DSH `0.3.0-rc.1` 上验证。Peer 版本范围策略详见 [开发与兼容性指南](docs/development.zh.md)。
 
 从 npm 安装（预构建产物，无需构建脚本授权）：
 
@@ -173,8 +177,9 @@ dsh plugin --profile web update --latest dsh-plugin-subscriptions
 
 ### 额度徽标与用量看板
 
-- **输入框胶囊** —— 单账号服务商显示最多两个百分比（5 小时在前、每周在后），多账号显示已登录账号数；点击展开所有服务商、账号明细、重置时间与 Codex credits 余额。
-- **显示偏好** —— **设置 → 订阅 → 状态栏额度显示**（仅显示当前订阅 / 不显示）、**额度百分比**（已用 / 剩余）与 **左侧边栏入口**（显示 / 不显示）保存在浏览器本地并在标签页间同步，不影响账号路由与耗尽保护。隐藏入口不会注销看板页面；停留在看板时关闭入口会自动切回对话。
+- **文字百分比**是默认样式。单账号时，输入框状态栏最多显示两个额度百分比。多账号时显示已登录账号数。点击可查看各账号的额度、重置时间和 Codex credits 余额。
+- 在**设置 → 订阅 → 状态栏显示样式**中选择**紧凑双进度条**，可查看默认账号的 5 小时和 7 天共享额度。两个周期都不适用时，状态栏恢复文字显示。可单独开启**预算目标线**，查看按匀速消耗估算的目标。额度数据过期或刷新失败时，目标线会隐藏。
+- **显示偏好**保存在当前浏览器中，并在标签页间同步。状态栏是否显示、额度百分比显示已用还是剩余、是否显示左侧边栏入口都可以独立设置，不影响账号路由和额度耗尽保护。在看板中隐藏侧边栏入口后，页面会切回对话，仍可从设置页打开看板。
 - **用量看板** —— 点击侧边栏**订阅**查看跨 Codex、Claude、Grok、Kimi、GLM 和 Qwen 的 KPI、26 周热力图、每日趋势与额度周期图，或清空插件本地历史。详见 [用量追踪与看板](docs/usage-tracking.zh.md)。
 
 ## 配置
@@ -200,10 +205,11 @@ DSH profile 中的核心插件配置示例：
       copilot:                        # 手工条目会关闭 Copilot 目录自动发现
         - { id: gpt-5.6-sol, wire: responses }   # 仅 copilot：固定为 chat-completions 或 responses
     pool:
-      enabled: true                   # 默认开启；同一服务商登录 ≥2 个账号时生效
+      enabled: true                   # 默认开启，单账号也适用
       strategy: quota_aware           # priority | quota_aware | quota_normalized
       switchMargin: 2                 # quota_aware / quota_normalized 的粘性切换滞后倍率
       autoAccounts: true              # 自动把共有目录模型池化到同服务商各账号
+      cooldown: true                  # 记住失败成员并在后续请求跳过；false 则完全交给宿主的重试策略
       families:                       # 可选：为单个模型显式指定同服务商账号列表
         claude-sonnet-5:
           - { provider: claude, model: claude-sonnet-5 }
@@ -214,6 +220,10 @@ DSH profile 中的核心插件配置示例：
           - { provider: codex, model: gpt-5.6-sol }
           - { provider: grok, model: grok-4.6 }
 ```
+
+账号池默认会暂时跳过失败的账号。即使只有一个账号，服务端故障也可能让它冷却 60 秒。设置 `pool.cooldown: false` 后，同一次请求仍可切换账号，后续请求可以重新选择失败的账号。聊天账号池仍会把上游提供的重试等待时间传给宿主。关闭冷却也会取消对限流和凭证失效的跨请求记录，建议限制重试次数。用量检查仍会排除已确认额度耗尽且没有可用余额的账号。
+
+也可以在**设置 → 订阅**中切换「记住失败账号（冷却）」。保存成功后，聊天和图片账号池立即生效。设置保存在 `~/.dsh/plugins/subscriptions/pool-cooldown.json`，优先于 `pool.cooldown`。
 
 如需在单账号或整个账号池均处于冷却时自动等待服务端披露的 429 重开时刻（受 `rateLimit.maxWaitMs` 上限约束），请在 profile 编排中加入 [`@deepseek-ai/dsh-llm-retry`](https://www.npmjs.com/package/@deepseek-ai/dsh-llm-retry)：
 

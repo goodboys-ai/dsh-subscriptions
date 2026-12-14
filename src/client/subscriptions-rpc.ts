@@ -2,6 +2,7 @@ import type {
   ConnectionHandle,
   RpcResult,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import { cacheUsageResponse } from './usage-cache.js'
 
 /**
  * The node half mounts every endpoint as an exact POST route on the shared
@@ -15,6 +16,11 @@ const SUBSCRIPTIONS_AUTH_PREFIX = 'subscriptions-auth.'
 
 /** Business error returned by a `subscriptions-auth` endpoint (error branch message). */
 export class SubscriptionsAuthError extends Error {}
+
+/** Human text of an action failure, SubscriptionsAuthError or not. */
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 /**
  * Call one `subscriptions-auth` endpoint and unwrap the business result.
@@ -44,5 +50,6 @@ export async function callSubscriptionsAuth<T>(
     )
   }
   if (!result.ok) throw new SubscriptionsAuthError(result.error.message)
+  cacheUsageResponse(rpc, endpoint, payload, result.value)
   return result.value as T
 }

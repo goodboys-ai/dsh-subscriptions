@@ -32,8 +32,11 @@ import { poolKey } from './pool-family.js'
 import {
   accountKey,
   classifyPoolFailure,
+  isQuotaCooldownReason,
   memberKey,
   PoolHealthRegistry,
+  recoveryHintUntil,
+  type CoolingRecord,
 } from './pool-health.js'
 import type { MemberQuota, PoolUsageTracker } from './pool-usage.js'
 import { streamAccountWithReplay } from './replay.js'
@@ -313,9 +316,44 @@ export class PoolAdapter extends LlmAdapter {
       throw this.exhaustedWithWarn(options.model, members)
     const failures: LlmError[] = []
     const emptied: ConcretePoolMember[] = []
+    const exhaustedAccounts = new Set<string>()
+    const normalized = this.options.strategy === 'quota_normalized'
     for (const member of candidates) {
       const adapter = this.options.adapters[member.provider]
-      if (adapter === undefined) continue
+      options.signal?.throwIfAborted()
+      if (
+        adapter === undefined ||
+        !this.options.health.isMemberAvailable(
+          member.provider,
+          member.account,
+          member.model,
+        )
+      ) {
+        continue
+      }
+      // select() is only a snapshot. Recheck health and current quota before
+      // every actual request, including the first candidate after a release.
+      const quota = await this.options.usage.quotaFor(member, normalized, {
+        fresh: true,
+      })
+      if (quota.exhausted) {
+        exhaustedAccounts.add(accountKey(member.provider, member.account))
+        continue
+      }
+      options.signal?.throwIfAborted()
+      if (
+        !this.options.health.isMemberAvailable(
+          member.provider,
+          member.account,
+          member.model,
+        )
+      ) {
+        continue
+      }
+      if (this.options.usage.isKnownExhausted(member, normalized)) {
+        exhaustedAccounts.add(accountKey(member.provider, member.account))
+        continue
+      }
       const iterator = streamAccountWithReplay(
         adapter,
         { ...options, provider: member.provider },
@@ -359,21 +397,25 @@ export class PoolAdapter extends LlmAdapter {
         if (classification.action === 'throw' || !(error instanceof LlmError))
           throw error
         if ('cooldownMs' in classification) {
+          const failedAt = Date.now()
           this.options.health.markUnavailable(
             classification.scope === 'account'
               ? accountKey(member.provider, member.account)
               : memberKey(member.provider, member.account, member.model),
             classification.cooldownMs,
             classification.reason,
+            failedAt,
+            classification.retryAfterMs === undefined
+              ? undefined
+              : { retryAfterMs: classification.retryAfterMs },
           )
-          // A quota failure invalidates the cached usage snapshot so the NEXT
-          // selection re-polls instead of trusting minutes-old percentages.
-          // Transient/auth failures say nothing about quota — keep the cache.
+          // A quota failure requires fresh evidence for reconciliation. Keep
+          // display data and the existing negative-cache/write ordering intact.
           if (
             classification.reason === QUOTA_EXCEEDED_CODE ||
             classification.reason === 'RATE_LIMIT'
           ) {
-            this.options.usage.invalidate(member.provider, member.account)
+            this.options.usage.expire(member.provider, member.account)
           }
         }
         this.options.onWarn(
@@ -410,6 +452,9 @@ export class PoolAdapter extends LlmAdapter {
       }
       return
     }
+    if (failures.length === 0 && exhaustedAccounts.size > 0) {
+      throw this.quotaExhaustedError(options.model)
+    }
     const retryNow = emptied.some((member) =>
       this.options.health.isMemberAvailable(
         member.provider,
@@ -417,7 +462,13 @@ export class PoolAdapter extends LlmAdapter {
         member.model,
       ),
     )
-    throw this.exhaustedWithWarn(options.model, members, failures, retryNow)
+    throw this.exhaustedWithWarn(
+      options.model,
+      members,
+      failures,
+      retryNow,
+      exhaustedAccounts.size > 0 ? [QUOTA_EXCEEDED_CODE] : [],
+    )
   }
 
   /**
@@ -433,41 +484,98 @@ export class PoolAdapter extends LlmAdapter {
     members: ConcretePoolMember[],
     sessionId: GenerateOptions['sessionId'],
   ): Promise<ConcretePoolMember[]> {
-    const usable = members.filter(
+    const routable = members.filter(
+      (member) => this.options.adapters[member.provider] !== undefined,
+    )
+    const now = Date.now()
+    const normalized = this.options.strategy === 'quota_normalized'
+    const { health, usage } = this.options
+    const healthy: ConcretePoolMember[] = []
+    const parked: ConcretePoolMember[] = []
+    for (const member of routable) {
+      const blockers = health.blockingRecords(
+        member.provider,
+        member.account,
+        member.model,
+        now,
+      )
+      if (blockers.length === 0) healthy.push(member)
+      else if (blockers.every((record) => isQuotaCooldownReason(record.reason)))
+        parked.push(member)
+    }
+
+    const allParked = parked.length > 0 && parked.length === routable.length
+    const quotas = new Map<ConcretePoolMember, MemberQuota>()
+    const scoreHealthy = healthy.map(async (member) => {
+      quotas.set(member, await usage.quotaFor(member, normalized))
+    })
+    const checkParked = parked.map(async (member) => {
+      const { provider, account, model } = member
+      const target = health.reconcilableQuotaRecord(
+        provider,
+        account,
+        model,
+        now,
+      )
+      if (!target && !allParked) return
+      const recordedAt =
+        target?.recordedAt ??
+        health.latestBlockingRecordedAt(provider, account, model, now)
+      const quota = await usage.quotaFor(member, normalized, {
+        fresh: true,
+        ...(recordedAt === undefined ? {} : { minFetchedAt: recordedAt }),
+      })
+      quotas.set(member, quota)
+      if (
+        target &&
+        quota.freshEvidence &&
+        !quota.exhausted &&
+        health.releaseQuotaRecord(target.key, target.id)
+      ) {
+        this.options.onWarn(
+          `pool: released ${memberLabel(member)} from a quota cooldown — the usage snapshot still reports available quota`,
+        )
+      }
+    })
+    await Promise.all([...scoreHealthy, ...checkParked])
+
+    // A slower lookup may have released a shared record or installed a new blocker.
+    const checkedAt = Date.now()
+    const usable = [...healthy, ...parked].filter(
       (member) =>
-        this.options.adapters[member.provider] !== undefined &&
-        this.options.health.isMemberAvailable(
+        quotas.has(member) &&
+        health.isMemberAvailable(
           member.provider,
           member.account,
           member.model,
+          checkedAt,
         ),
     )
-    if (usable.length === 0) return []
-    const quotas = new Map<ConcretePoolMember, MemberQuota>(
-      await Promise.all(
-        usable.map(
-          async (member) =>
-            [
-              member,
-              await this.options.usage.quotaFor(
-                member,
-                this.options.strategy === 'quota_normalized',
-              ),
-            ] as const,
-        ),
-      ),
-    )
-    const candidates = usable.filter(
-      (member) => quotas.get(member)?.exhausted !== true,
-    )
-    if (candidates.length === 0) {
-      const message =
-        `${poolId}: all currently usable accounts have exhausted subscription quota; ` +
-        'the request was stopped before spending paid credits. After an external reset, ' +
-        'use Settings > Subscriptions > Refresh to re-check usage.'
-      this.warnOnce(message)
-      throw new LlmError(message, QUOTA_EXCEEDED_CODE)
+    if (usable.length === 0) {
+      if (
+        allParked &&
+        parked.every((member) => {
+          const quota = quotas.get(member)
+          return (
+            quota?.freshEvidence &&
+            quota.exhausted &&
+            health
+              .blockingRecords(
+                member.provider,
+                member.account,
+                member.model,
+                checkedAt,
+              )
+              .every((record) => isQuotaCooldownReason(record.reason))
+          )
+        })
+      ) {
+        throw this.quotaExhaustedError(poolId)
+      }
+      return []
     }
+    const candidates = usable.filter((member) => !quotas.get(member)?.exhausted)
+    if (candidates.length === 0) throw this.quotaExhaustedError(poolId)
     const stickyMember =
       sessionId === undefined
         ? undefined
@@ -512,6 +620,16 @@ export class PoolAdapter extends LlmAdapter {
     return [...scored, ...quotaFull]
   }
 
+  /** Stop before paid fallback when every usable account is known exhausted. */
+  private quotaExhaustedError(poolId: string): LlmError {
+    const message =
+      `${poolId}: all currently usable accounts have exhausted subscription quota; ` +
+      'the request was stopped before spending paid credits. After an external reset, ' +
+      'use Settings > Subscriptions > Refresh to re-check usage.'
+    this.warnOnce(message)
+    return new LlmError(message, QUOTA_EXCEEDED_CODE)
+  }
+
   /** Pin the serving member to the session (with bounded memory). */
   private remember(
     poolId: string,
@@ -543,8 +661,15 @@ export class PoolAdapter extends LlmAdapter {
     pool: ConcretePoolMember[],
     failures: readonly LlmError[] = [],
     retryNow = false,
+    extraCoolingReasons: readonly string[] = [],
   ): LlmError {
-    const error = this.exhausted(model, pool, failures, retryNow)
+    const error = this.exhausted(
+      model,
+      pool,
+      failures,
+      retryNow,
+      extraCoolingReasons,
+    )
     this.options.onWarn(
       `pool "${model}": exhausted (${error.code}: ${error.message})`,
     )
@@ -557,6 +682,7 @@ export class PoolAdapter extends LlmAdapter {
     pool: ConcretePoolMember[],
     failures: readonly LlmError[] = [],
     retryNow = false,
+    extraCoolingReasons: readonly string[] = [],
   ): LlmError {
     if (pool.length === 0) {
       return new LlmError(
@@ -569,14 +695,39 @@ export class PoolAdapter extends LlmAdapter {
       keys.add(memberKey(member.provider, member.account, member.model))
       keys.add(accountKey(member.provider, member.account))
     }
-    // An empty completion leaves its member immediately retryable; unrelated
-    // cooldowns must not tell the caller to wait when that member can serve now.
-    const recovery = retryNow
-      ? undefined
-      : this.options.health.earliestRecovery(keys)
+    let cooling: CoolingRecord | undefined
+    if (!retryNow) {
+      const now = Date.now()
+      for (const member of pool) {
+        const blockers = this.options.health.blockingRecords(
+          member.provider,
+          member.account,
+          member.model,
+          now,
+        )
+        if (blockers.length === 0) continue
+        // A member waits for ALL its blockers; the pool waits for the first member.
+        const memberBlocker = blockers.reduce((latest, record) =>
+          recoveryHintUntil(record) > recoveryHintUntil(latest)
+            ? record
+            : latest,
+        )
+        if (
+          cooling === undefined ||
+          recoveryHintUntil(memberBlocker) < recoveryHintUntil(cooling)
+        ) {
+          cooling = memberBlocker
+        }
+      }
+    }
+    const recovery =
+      cooling === undefined ? undefined : recoveryHintUntil(cooling)
     const retryAfterMs =
       recovery === undefined ? undefined : Math.max(recovery - Date.now(), 1)
-    const coolingReasons = this.options.health.unavailableReasons(keys)
+    const coolingReasons = [
+      ...this.options.health.unavailableReasons(keys),
+      ...extraCoolingReasons,
+    ]
     const codes = [...failures.map((error) => error.code), ...coolingReasons]
     if (codes.length === 0)
       return new LlmError(`pool "${model}" has no usable member`, 'NO_ADAPTER')

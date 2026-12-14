@@ -157,6 +157,8 @@ test('every signed-in usage account shows up in the bar', async (t) => {
   // packages. This test only uses the roster and pill helpers.
   const primitivesStub = `data:text/javascript,${encodeURIComponent(`
     export const IconDataOutlineRegular = () => null
+    export const IconLoadingOutlineRegular = () => null
+    export const IconWarningOutlineRegular = () => null
     export const useAnchoredPosition = () => ({})
     export const useDismissOnOutsidePointer = () => {}
   `)}`

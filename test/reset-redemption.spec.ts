@@ -7,6 +7,7 @@ import type { ProviderUsage } from '../src/providers/common.js'
 function usage(percent = 90): ProviderUsage {
   return {
     supported: true,
+    plan: 'plus',
     windows: [
       { kind: 'weekly', usedPercent: percent, resetsAt: Date.now() + 60000 },
     ],
@@ -25,6 +26,7 @@ test('manual reset blocks low/missing usage and selects earliest expiry', async 
     async () => snapshot,
     async (_, id) => {
       calls.push(id)
+      return 'reset'
     },
     () => {},
     async (account) => account,
@@ -38,7 +40,7 @@ test('manual reset blocks low/missing usage and selects earliest expiry', async 
     service.redeem('a', confirmation.ticket, signal),
     /expired/,
   )
-  snapshot = { supported: true }
+  snapshot = { supported: true, plan: 'plus' }
   await assert.rejects(service.prepare('a', signal), /80%/)
 })
 
@@ -80,6 +82,7 @@ test('expired confirmation and removed credit never submit a reset', async (t) =
     async () => snapshot,
     async () => {
       calls++
+      return 'reset'
     },
     () => {},
     async (account) => account,
@@ -111,6 +114,7 @@ test('in-flight redemption blocks another confirmation and invalidates usage onc
     async () => {
       calls++
       await pending
+      return 'reset'
     },
     () => {
       invalidations++
@@ -166,6 +170,7 @@ test('a ticket cannot be spent when its window closes during the read', async (t
   // confirmation window can reject this submission.
   const live = {
     supported: true,
+    plan: 'plus',
     windows: [
       { kind: 'weekly' as const, usedPercent: 90, resetsAt: 3_600_000 },
     ],
@@ -181,6 +186,7 @@ test('a ticket cannot be spent when its window closes during the read', async (t
     read,
     async () => {
       calls++
+      return 'reset'
     },
     () => {},
     async (account) => account,
@@ -203,6 +209,7 @@ test('a redeemed credit is submitted once, and the service passes its own ids', 
     async () => usage(),
     async (_account, creditId, requestId) => {
       seen.push({ creditId, requestId })
+      return 'reset'
     },
     () => {},
     async (account) => account,
@@ -301,6 +308,7 @@ test('a prepare that reads across an uncertain redemption is refused a ticket', 
   let reads = 0
   const live = (): ProviderUsage => ({
     supported: true,
+    plan: 'plus',
     windows: [
       { kind: 'weekly', usedPercent: 90, resetsAt: Date.now() + 3_600_000 },
     ],
@@ -335,4 +343,118 @@ test('a prepare that reads across an uncertain redemption is refused a ticket', 
     'the ambiguous submission is the only one that leaves the process',
   )
   await assert.rejects(service.prepare('a', signal), /outcome is uncertain/)
+})
+
+test('an exhausted 5h window redeems only the selected soon credit', async () => {
+  const day = 24 * 60 * 60_000
+  let creditExpiry = Date.now() + 4 * day
+  const snapshot = (): ProviderUsage => ({
+    supported: true,
+    plan: 'plus',
+    windows: [
+      { kind: 'session', usedPercent: 100, resetsAt: Date.now() + 60_000 },
+      { kind: 'weekly', usedPercent: 40, resetsAt: Date.now() + 5 * day },
+    ],
+    resetCredits: [{ id: 'soon', expiresAt: creditExpiry }],
+  })
+  const calls: string[] = []
+  const service = new ResetRedemption(
+    async () => snapshot(),
+    async (_, id) => {
+      calls.push(id)
+      return 'reset'
+    },
+    () => {},
+    async (account) => account,
+  )
+  await assert.rejects(service.prepare('a', signal), /5-hour/)
+  creditExpiry = Date.now() + 90 * 60_000
+  const confirmation = await service.prepare('a', signal)
+  assert.equal(confirmation.planGroup, 'plusBusiness')
+  assert.equal(confirmation.basis, 'sessionExhausted')
+  assert.equal(confirmation.sessionUsedPercent, 100)
+  assert.equal(confirmation.weeklyUsedPercent, 40)
+  assert.equal(await service.redeem('a', confirmation.ticket, signal), 'reset')
+  assert.deepEqual(calls, ['soon'])
+})
+
+test('redeem rechecks the ticketed credit expiry and coverage', async () => {
+  let snapshot: ProviderUsage = {
+    supported: true,
+    plan: 'plus',
+    windows: [
+      { kind: 'session', usedPercent: 100, resetsAt: Date.now() + 60_000 },
+      { kind: 'weekly', usedPercent: 30, resetsAt: Date.now() + 86_400_000 },
+    ],
+    resetCredits: [
+      { id: 'ticket-credit', expiresAt: Date.now() + 172_800_000 },
+    ],
+  }
+  const calls: string[] = []
+  const service = new ResetRedemption(
+    async () => snapshot,
+    async (_, id) => {
+      calls.push(id)
+      return 'reset'
+    },
+    () => {},
+    async (account) => account,
+  )
+  const confirmation = await service.prepare('a', signal)
+  // Another card expiring tomorrow cannot qualify the ticketed five-day card.
+  snapshot = {
+    ...snapshot,
+    resetCredits: [
+      { id: 'other-tomorrow', expiresAt: Date.now() + 86_400_000 },
+      { id: 'ticket-credit', expiresAt: Date.now() + 5 * 86_400_000 },
+    ],
+  }
+  await assert.rejects(
+    service.redeem('a', confirmation.ticket, signal),
+    /reconfirm/i,
+  )
+  assert.equal(calls.length, 0)
+  snapshot = {
+    ...snapshot,
+    resetCredits: [
+      { id: 'ticket-credit', expiresAt: Date.now() + 172_800_000 },
+    ],
+  }
+  const planTicket = await service.prepare('a', signal)
+  snapshot = { ...snapshot, plan: 'pro' }
+  await assert.rejects(
+    service.redeem('a', planTicket.ticket, signal),
+    /Pro.*80%.*reconfirm/i,
+  )
+  assert.equal(calls.length, 0)
+  snapshot = { ...snapshot, plan: 'free' }
+  await assert.rejects(service.prepare('a', signal), /plan/)
+})
+
+test('nothing_to_reset is a non-locking no-op that invalidates once per attempt', async () => {
+  let outcome: 'reset' | 'nothing_to_reset' = 'nothing_to_reset'
+  let invalidations = 0
+  let calls = 0
+  const service = new ResetRedemption(
+    async () => usage(),
+    async () => {
+      calls++
+      return outcome
+    },
+    () => {
+      invalidations++
+    },
+    async (account) => account,
+  )
+  const first = await service.prepare('a', signal)
+  assert.equal(
+    await service.redeem('a', first.ticket, signal),
+    'nothing_to_reset',
+  )
+  assert.equal(invalidations, 1)
+  outcome = 'reset'
+  const second = await service.prepare('a', signal)
+  assert.equal(await service.redeem('a', second.ticket, signal), 'reset')
+  assert.equal(invalidations, 2)
+  assert.equal(calls, 2)
 })

@@ -26,6 +26,7 @@ import type {
   AttachmentStore,
   ImageAttachmentRef,
 } from '@deepseek-ai/dsh-attachment'
+import type { HostPathMapper } from './translate/resolved.js'
 import { OAuthFlowManager, type OAuthAttempt } from './auth/oauth-flow.js'
 import { DeviceFlowManager, type DeviceAttempt } from './auth/device-flow.js'
 import { readFile } from 'node:fs/promises'
@@ -35,6 +36,7 @@ import {
   refreshClaudeSynced,
 } from './auth/claude-code-creds.js'
 import { ResetRedemption } from './providers/reset-redemption.js'
+import type { ResetConsumeOutcome } from './providers/reset-redemption.js'
 import { BadRequest, registerAuthRpc } from './auth/rpc.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { ExternalUsageController } from './providers/external-usage-controller.js'
@@ -140,6 +142,7 @@ import { buildAccountPools, poolKey } from './providers/pool-family.js'
 import type { PoolDefinition, PoolMemberRef } from './providers/pool-family.js'
 import { PoolHealthRegistry } from './providers/pool-health.js'
 import { PoolUsageTracker } from './providers/pool-usage.js'
+import { BADGE_FORCE_MIN_INTERVAL_MS } from './usage/refresh-policy.js'
 import {
   CodexAdapter,
   codexFlow,
@@ -663,7 +666,7 @@ export class SubscriptionsAuthController implements AuthController {
     > = {},
     private readonly resetRedemption?: ResetRedemption,
     /**
-     * Runs on a manual (forced) usage refresh of one account. The plugin
+     * Runs on a forced refresh unless resetPoolHealth is false. The plugin
      * clears that account's pool cooldowns here: the Settings "Refresh"
      * button is the user's "retry now" — a stale cooldown left by a transient
      * failure must not outlive an explicit re-check.
@@ -687,10 +690,10 @@ export class SubscriptionsAuthController implements AuthController {
     account: string,
     ticket: string,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<ResetConsumeOutcome> {
     if (!this.resetRedemption)
       throw new BadRequest('Reset redemption unavailable')
-    await this.resetRedemption.redeem(
+    return this.resetRedemption.redeem(
       account,
       ticket,
       AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
@@ -702,12 +705,20 @@ export class SubscriptionsAuthController implements AuthController {
     account: string,
     signal: AbortSignal,
     force = false,
+    resetPoolHealth = true,
   ): Promise<ProviderUsage> {
-    if (force) this.onUsageForced?.(provider, account)
+    if (force && resetPoolHealth) this.onUsageForced?.(provider, account)
     const fetcher = this.usageFetchers[provider]
     if (fetcher === undefined) return Promise.resolve({ supported: false })
     if (this.poolUsage === undefined) return fetcher(account, signal)
-    return this.poolUsage.snapshotFor(provider, account, force)
+    return this.poolUsage.snapshotFor(
+      provider,
+      account,
+      force,
+      force && !resetPoolHealth
+        ? { minForceIntervalMs: BADGE_FORCE_MIN_INTERVAL_MS }
+        : undefined,
+    )
   }
 
   async readImage(
@@ -1097,6 +1108,16 @@ export function apply(ctx: Context, config: Config): void {
   // this plugin's apply, so a one-time capture would stay undefined forever.
   const resolveAttachments = (): AttachmentStore | undefined =>
     ctx.get('attachments') as AttachmentStore | undefined
+  // Also late-bound: the filesystem provider maps an attachment's host path
+  // into the tool execution world, giving offload placeholders a read-only path.
+  const resolveHostPathMapper = (): HostPathMapper | undefined => {
+    const fs = ctx.get('fs') as
+      { processPathFromHostPath?: HostPathMapper } | undefined
+    const map = fs?.processPathFromHostPath
+    return typeof map === 'function'
+      ? (hostPath) => map.call(fs, hostPath)
+      : undefined
+  }
 
   // Ollama Cloud effective settings. The Settings card stores overrides; the
   // plugin config supplies the defaults, and `config.ollama.models` keeps its
@@ -1369,6 +1390,7 @@ export function apply(ctx: Context, config: Config): void {
           discovery: !overridden.has('claude'),
           onWarn,
           resolveAttachments,
+          resolveHostPathMapper,
           catalogStore: catalogStore('claude'),
           defaultEffortOf: (model: string) => defaultEffortOf('claude', model),
           contextWindowOf: (model) =>
@@ -1448,6 +1470,7 @@ export function apply(ctx: Context, config: Config): void {
           discovery: !overridden.has('copilot'),
           onWarn,
           resolveAttachments,
+          resolveHostPathMapper,
           // Durable catalog: capability metadata (per-model vision support,
           // context windows) survives restarts and network failures.
           catalogStore: catalogStore('copilot'),
@@ -1515,6 +1538,14 @@ export function apply(ctx: Context, config: Config): void {
   const poolConfig = config.pool
   const autoAccounts =
     poolConfig?.autoAccounts ?? poolConfig?.autoFamilies ?? true
+  // Settings and badges share usage caching even when account-pool routing is
+  // disabled. The pool branch below retains its specialized tracker/fetchers.
+  poolUsage = new PoolUsageTracker((provider, account) => {
+    const fetcher = usageFetchers[provider]
+    return fetcher === undefined
+      ? undefined
+      : () => fetcher(account, AbortSignal.timeout(POOL_USAGE_TIMEOUT_MS))
+  })
   if (poolConfig?.enabled !== false && adapters.size >= 1) {
     // Every poll gets a hard timeout: a cold usage cache AWAITS the first
     // fetch during member selection, and a hanging usage endpoint must
@@ -1927,7 +1958,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async (account, creditId, requestId, signal) => {
       if (!codexTokens) throw new BadRequest('Codex unavailable')
-      await consumeCodexResetCredit(
+      return consumeCodexResetCredit(
         await codexTokens.session(account),
         creditId,
         requestId,

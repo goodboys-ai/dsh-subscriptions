@@ -11,10 +11,7 @@ import type {
 } from '../providers/magpie-usage.js'
 import { callSubscriptionsAuth } from './subscriptions-rpc.js'
 import { subscriptionCardStyles as styles } from './subscription-card-styles.js'
-import {
-  USAGE_BADGE_REFRESH_EVENT,
-  useQuotaDisplayMode,
-} from './usage-badge-preferences.js'
+import { useQuotaDisplayMode } from './usage-badge-preferences.js'
 import { UsageMeter } from './UsageMeter.js'
 import { quotaText, useQuotaClock } from './quota-display.js'
 import { externalUsageWindowLabel } from './ExternalUsageCards.js'
@@ -76,7 +73,6 @@ export function MagpieUsageCards({
         setUsage(value)
         setReceivedAt(Date.now())
         setUsageError(undefined)
-        window.dispatchEvent(new Event(USAGE_BADGE_REFRESH_EVENT))
       } catch (error) {
         setUsageError(errorText(error))
       } finally {

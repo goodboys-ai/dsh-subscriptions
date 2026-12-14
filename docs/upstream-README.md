@@ -1,4 +1,4 @@
-<!-- Snapshot of upstream V1ki/dsh-plugin-subscriptions README.md at f36de34a (2026-12-13). Sync state: docs/upstream-sync.md. -->
+<!-- Snapshot of upstream V1ki/dsh-plugin-subscriptions README.md at 6e925757 (2026-12-14). Sync state: docs/upstream-sync.md. -->
 # dsh-plugin-subscriptions [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
 English | [中文](README.zh.md)
@@ -18,6 +18,8 @@ Use your **ChatGPT (Codex)**, **Claude**, **Grok (X Premium)**, **GitHub Copilot
 **Settings → Subscriptions** manages per-provider login/logout, live quota windows, and client version visibility (settings screenshots use demo accounts and catalog data):
 
 ![Subscriptions settings page](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/subscriptions.png)
+
+Reopening Settings on the same connection shows the previous account and proxy summaries while each refreshes. Account actions and proxy editing become available when their respective reads complete.
 
 Configure model visibility, custom display names, default reasoning effort, context budget, and Codex subagent default speed together in **Edit model list**, with unified Save and Cancel actions:
 
@@ -40,6 +42,8 @@ Codex models advertising the fast tier get a composer **Speed** toggle (Standard
 ![Speed toggle with the Standard/Fast menu open](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/speed-toggle.png)
 
 The composer's stats row shows a compact **subscription usage** pill for the active subscription model's provider (hidden when using non-subscription models). Click it to expand all logged-in providers, accounts (default account starred), reset times, stale status, and Codex credit balances. **Status-bar quota display** (`Current subscription only` / `Hidden`), **Quota percentages** (`Used` / `Remaining`), and the **Left sidebar entry** (`Shown` / `Hidden`) are configurable in **Settings → Subscriptions**, saved per browser, synced across tabs, and share connection-local usage reads without extra upstream polling — see [Usage Tracking & Dashboard](docs/usage-tracking.md) for cache and refresh semantics. Hiding the sidebar entry keeps the page and the Settings section: **Open usage dashboard** in the same card still reaches it.
+
+Clicking the pill to open or close it checks quota for all signed-in accounts with usage support. A click can bypass the five-minute cache once per minute. Repeated clicks share an ongoing refresh or read the cache. The check respects provider retry delays and keeps inference cooldowns intact. A spinner shows progress. If a check fails, the pill keeps the last known values and shows a warning until the affected accounts recover.
 
 ![Subscription usage pill expanded to show every provider and account](https://raw.githubusercontent.com/V1ki/dsh-plugin-subscriptions/main/docs/images/usage-badge.png)
 
@@ -96,7 +100,7 @@ See the [Provider Guide](docs/providers.md) for authentication, client-version d
 
 ## Install
 
-> **DSH compatibility:** Requires DSH `>=0.2.0-rc.2` (DSH `0.1.x` is no longer supported). See [Development & DSH compatibility](docs/development.md) for peer-range policy.
+> **DSH compatibility:** Requires DSH `>=0.2.0-rc.2`. Plugin `0.11.0` was tested with DSH `0.3.0-rc.1`. See [Development & DSH compatibility](docs/development.md) for peer-range policy.
 
 Install from npm (prebuilt artifacts, no build script permission needed):
 
@@ -173,8 +177,9 @@ Open **Settings → Subscriptions → provider → Manage** to set account alias
 
 ### Usage badge & dashboard
 
-- **Composer pill** — shows up to two percentages for a single-account provider (5-hour first, weekly second) or an account count for multi-account providers; click to inspect every provider, account, reset time, and Codex credit balance.
-- **Display preferences** — **Settings → Subscriptions → Status-bar quota display** (`Current subscription only` / `Hidden`), **Quota percentages** (`Used` / `Remaining`), and **Left sidebar entry** (`Shown` / `Hidden`) save locally in the browser and sync across tabs without affecting routing or exhaustion guards. Hiding the launcher never unregisters the dashboard page, and an open dashboard returns to the conversation instead of being stranded.
+- **Text percentages** are the default. The composer shows up to two quota percentages for one account or a count when several accounts are signed in. Click the badge to inspect accounts, reset times and Codex credit balances.
+- **Compact quota bars** are available under **Settings → Subscriptions → Status-bar style**. They show the default account’s shared 5-hour and 7-day quotas. If neither window applies, the badge falls back to text. The optional **Linear spending target** estimates a steady spending pace. The marker disappears when usage is stale or a refresh fails.
+- **Display preferences** are saved in this browser and sync across tabs. You can hide the badge, choose used or remaining percentages, and hide the left sidebar entry independently. These settings leave routing and quota enforcement unchanged. Hiding the sidebar entry while the dashboard is open returns you to the conversation. You can still open the dashboard from Settings.
 - **Usage Dashboard** — open **Subscriptions** in the sidebar to view KPIs, the 26-week heatmap, daily token trends, and quota cycles across Codex, Claude, Grok, Kimi, GLM, and Qwen, or clear local plugin usage history. See [Usage Tracking & Dashboard](docs/usage-tracking.md).
 
 ## Configure
@@ -200,10 +205,11 @@ Core plugin configuration in your DSH profile:
       copilot:                        # manual entries disable Copilot catalog discovery
         - { id: gpt-5.6-sol, wire: responses }   # copilot only: pin chat-completions or responses
     pool:
-      enabled: true                   # default; active when a provider has ≥2 accounts
+      enabled: true                   # enabled by default, including for one account
       strategy: quota_aware           # priority | quota_aware | quota_normalized
       switchMargin: 2                 # hysteresis factor for quota_aware / quota_normalized
       autoAccounts: true              # automatically pool shared catalog models across accounts
+      cooldown: true                  # remember failed members and skip them later; false leaves backing off to the host retry policy
       families:                       # optional explicit same-provider account list for a model
         claude-sonnet-5:
           - { provider: claude, model: claude-sonnet-5 }
@@ -214,6 +220,10 @@ Core plugin configuration in your DSH profile:
           - { provider: codex, model: gpt-5.6-sol }
           - { provider: grok, model: grok-4.6 }
 ```
+
+By default, the pool temporarily skips failed accounts. A server error can put even a single account on cooldown for 60 seconds. With `pool.cooldown: false`, failover still works within a request and later requests can select the account again. The chat pool still passes upstream retry delays to the host. Limit retry attempts because the pool also stops remembering rate limits and credential failures across requests. Usage checks still exclude accounts with confirmed exhaustion and no usable credits.
+
+The **Remember failed accounts (cooldown)** switch in **Settings → Subscriptions** applies to chat and image pools as soon as the save succeeds. The saved value in `~/.dsh/plugins/subscriptions/pool-cooldown.json` overrides `pool.cooldown`.
 
 To automatically wait out a disclosed 429 rate-limit window when a single account or an entire pool is cooling down (up to `rateLimit.maxWaitMs`), include [`@deepseek-ai/dsh-llm-retry`](https://www.npmjs.com/package/@deepseek-ai/dsh-llm-retry) in your profile composition:
 

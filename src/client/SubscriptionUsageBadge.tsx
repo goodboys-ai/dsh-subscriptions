@@ -35,6 +35,22 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import { useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSubscriptionAnchoredPosition } from './useSubscriptionAnchoredPosition.js'
 import { callSubscriptionsAuth } from './SubscriptionsSection.js'
+import { messageOf } from './subscriptions-rpc.js'
+import {
+  failUsage,
+  readUsageCache,
+  readUsageCacheVersion,
+  subscribeUsage,
+} from './usage-cache.js'
+import {
+  emptyUsageRefreshErrors,
+  recordAccountRefreshResults,
+  recordStatusRefreshError,
+  resolveUsageRefreshFailure,
+  SharedUsageRefresh,
+  type UsageAccountFailure,
+  type UsageRefreshErrorState,
+} from './usage-refresh.js'
 import { UsageMeter } from './UsageMeter.js'
 import { quotaPercent, quotaText, useQuotaClock } from './quota-display.js'
 import type { QuotaDisplayMode } from './usage-badge-preferences.js'
@@ -54,12 +70,22 @@ import { hostIcon } from './host-icons.js'
 import { HOST_CONTRACT, markerSelector } from './host-contract.js'
 import {
   USAGE_BADGE_REFRESH_EVENT,
+  useBudgetTargetLine,
   useUsageBadgeMode,
+  useUsageBadgeStyle,
   useQuotaDisplayMode,
 } from './usage-badge-preferences.js'
 import { visibleUsageWindows } from './usage-window-filter.js'
 import { magpieAccountKindLabel, magpieCreditLabel } from './magpie-display.js'
-import { USAGE_FRESHNESS_MS } from './usage-pace.js'
+import {
+  elapsedPercent,
+  isUsageFresh,
+  USAGE_FRESHNESS_MS,
+  usageBarColor,
+  validUsage,
+} from './usage-pace.js'
+import type { UsageColorPreset } from './usage-color-preferences.js'
+import { useUsageColorPreset } from './usage-color-preferences.js'
 
 /** DSH renamed the data icon in 0.1.7; retain older supported hosts too. */
 export function usageBadgeIcon(icons: {
@@ -69,6 +95,10 @@ export function usageBadgeIcon(icons: {
   return hostIcon(icons, 'DataOutline')
 }
 const UsageBadgeIcon = usageBadgeIcon(primitives)
+const RefreshingIcon = hostIcon(primitives, 'LoadingOutline')
+const RefreshFailedIcon = hostIcon(primitives, 'WarningOutline')
+
+export type UsageRefreshState = 'idle' | 'refreshing' | 'error'
 
 /** How often the badge re-reads usage; the server also shares its own cache/negative-cache across UI surfaces. */
 const USAGE_POLL_INTERVAL_MS = 15 * 60_000
@@ -125,6 +155,7 @@ export interface AccountUsageDisplay {
   credits?: UsageCredit[]
   observedAt?: number | undefined
   stale?: boolean | undefined
+  refreshFailed?: boolean | undefined
 }
 
 /** One provider's usage snapshot: every logged-in account that reports windows. */
@@ -243,12 +274,16 @@ export function groupUsageDisplays(
 }
 
 /** Read each source independently; one Magpie response supplies all its providers at once. */
-export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
+export async function loadBadgeRoster(
+  rpc: ConnectionHandle['rpc'],
+  force = false,
+): Promise<{
   roster: UsageRosterEntry[]
   refreshed: Set<BadgeProvider>
   visibleModels: Map<BadgeProvider, string[]>
   preloadedUsage: Map<string, ProviderUsage>
   magpieState: 'loaded' | 'cleared' | 'unavailable'
+  statusError?: string
 }> {
   const [subscriptions, external] = await Promise.allSettled([
     callSubscriptionsAuth<{
@@ -271,6 +306,10 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
   const visibleModels = new Map<BadgeProvider, string[]>()
   const preloadedUsage = new Map<string, ProviderUsage>()
   let magpieState: 'loaded' | 'cleared' | 'unavailable' = 'unavailable'
+  let statusError: string | undefined
+  if (subscriptions.status === 'rejected')
+    statusError = messageOf(subscriptions.reason)
+  if (external.status === 'rejected') statusError ??= messageOf(external.reason)
   if (subscriptions.status === 'fulfilled') {
     for (const provider of [
       'codex',
@@ -308,7 +347,7 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
         const value = await callSubscriptionsAuth<MagpieUsage>(
           rpc,
           'externalUsage',
-          { source: 'magpie' },
+          { source: 'magpie', ...(force ? { force: true } : {}) },
         )
         magpieState = value.supported ? 'loaded' : 'cleared'
         if (value.supported) {
@@ -335,18 +374,27 @@ export async function loadBadgeRoster(rpc: ConnectionHandle['rpc']): Promise<{
             }
           }
         }
-      } catch {
+      } catch (error) {
         // Preserve the previous dynamic providers and mark them stale below.
         magpieState = 'unavailable'
+        statusError ??= messageOf(error)
       }
     }
   }
-  return { roster, refreshed, visibleModels, preloadedUsage, magpieState }
+  return {
+    roster,
+    refreshed,
+    visibleModels,
+    preloadedUsage,
+    magpieState,
+    ...(statusError === undefined ? {} : { statusError }),
+  }
 }
 
 export async function usageOf(
   rpc: ConnectionHandle['rpc'],
   { provider, account }: UsageRosterEntry,
+  force = false,
 ): Promise<ProviderUsage> {
   if (isMagpieBadgeProvider(provider)) {
     const value = await callSubscriptionsAuth<MagpieUsage>(
@@ -371,9 +419,75 @@ export async function usageOf(
   ) {
     return callSubscriptionsAuth(rpc, 'externalUsage', {
       source: provider === 'kimi-coding' ? 'kimi-code' : provider,
+      ...(force ? { force: true } : {}),
     })
   }
-  return callSubscriptionsAuth(rpc, 'usage', { provider, account: account.key })
+  return callSubscriptionsAuth(rpc, 'usage', {
+    provider,
+    account: account.key,
+    ...(force ? { force: true, resetPoolHealth: false } : {}),
+  })
+}
+
+type BadgeRosterSnapshot = Awaited<ReturnType<typeof loadBadgeRoster>>
+type BadgeRoundOutcome =
+  | (BadgeRosterSnapshot & {
+      kind: 'completed'
+      results: readonly PromiseSettledResult<{
+        provider: BadgeProvider
+        account: AccountStatus
+        usage: ProviderUsage
+      }>[]
+      failureVersions: ReadonlyMap<string, number>
+    })
+  | { kind: 'status-error'; error: unknown }
+
+const sharedBadgeRefreshes = new WeakMap<
+  ConnectionHandle['rpc'],
+  SharedUsageRefresh<BadgeRoundOutcome>
+>()
+
+function sharedBadgeRefresh(
+  rpc: ConnectionHandle['rpc'],
+): SharedUsageRefresh<BadgeRoundOutcome> {
+  let shared = sharedBadgeRefreshes.get(rpc)
+  if (shared === undefined) {
+    shared = new SharedUsageRefresh<BadgeRoundOutcome>(async (force) => {
+      try {
+        const snapshot = await loadBadgeRoster(rpc, force)
+        const failureVersions = new Map<string, number>()
+        const results = await Promise.allSettled(
+          snapshot.roster.map(async ({ provider, account }) => {
+            const key = usageKeyOf(provider, account)
+            try {
+              const preloaded = snapshot.preloadedUsage.get(key)
+              const usage =
+                preloaded === undefined
+                  ? await usageOf(rpc, { provider, account }, force)
+                  : (readUsageCache(rpc, key) ?? preloaded)
+
+              const finalUsage = readUsageCache(rpc, key) ?? usage
+              if (finalUsage.refreshFailed === true)
+                failureVersions.set(key, readUsageCacheVersion(rpc, key))
+              return {
+                provider,
+                account,
+                usage: finalUsage,
+              }
+            } catch (error) {
+              failureVersions.set(key, readUsageCacheVersion(rpc, key))
+              throw error
+            }
+          }),
+        )
+        return { kind: 'completed', ...snapshot, results, failureVersions }
+      } catch (error) {
+        return { kind: 'status-error', error }
+      }
+    })
+    sharedBadgeRefreshes.set(rpc, shared)
+  }
+  return shared
 }
 
 /**
@@ -523,6 +637,98 @@ export function compactSegment(
   return `${d.name} ${parts.join(' · ')}`
 }
 
+export interface CompactQuotaRow {
+  kind: 'session' | 'weekly'
+  shortLabel: '5h' | '7d'
+  usedPercent: number
+  remainingPercent: number
+  elapsed?: number
+  target?: number
+  fresh: boolean
+}
+
+const compactDurations = {
+  session: 5 * 3600_000,
+  weekly: 7 * 24 * 3600_000,
+} as const
+
+function standardCompactDuration(window: UsageWindow): number | undefined {
+  const expected = compactDurations[window.kind as 'session' | 'weekly']
+  const explicit =
+    window.startsAt !== undefined &&
+    window.resetsAt !== undefined &&
+    Number.isFinite(window.startsAt) &&
+    Number.isFinite(window.resetsAt)
+      ? window.resetsAt - window.startsAt
+      : undefined
+  const duration =
+    explicit ??
+    (window.fixedWindow === true ? window.windowDurationMs : undefined)
+  if (
+    duration === undefined ||
+    !Number.isFinite(duration) ||
+    duration < expected * 0.95 ||
+    duration > expected * 1.05
+  )
+    return undefined
+  return duration
+}
+
+/** Strict default-account, shared, verified standard windows; never clamp or aggregate. */
+export function compactQuotaRows(
+  display: ProviderUsageDisplay,
+  now = Date.now(),
+  targetEnabled = false,
+): CompactQuotaRow[] {
+  const account = display.accounts.find((entry) => entry.isDefault)
+  if (account === undefined) return []
+  return (['session', 'weekly'] as const).flatMap((kind) => {
+    const window = account.windows.find(
+      (entry) =>
+        entry.kind === kind &&
+        (entry.scope === undefined || entry.scope === '') &&
+        validUsage(entry.usedPercent) &&
+        standardCompactDuration(entry) !== undefined,
+    )
+    if (window === undefined) return []
+    const elapsed = elapsedPercent(window, now)
+    const fresh = isUsageFresh(window, account, now)
+    const target =
+      targetEnabled && fresh && !account.refreshFailed && elapsed !== undefined
+        ? Math.max(0, Math.min(100, 100 - elapsed))
+        : undefined
+    return [
+      {
+        kind,
+        shortLabel: kind === 'session' ? '5h' : '7d',
+        usedPercent: window.usedPercent,
+        remainingPercent: 100 - window.usedPercent,
+        ...(elapsed === undefined ? {} : { elapsed }),
+        ...(target === undefined ? {} : { target }),
+        fresh,
+      },
+    ]
+  })
+}
+
+export function budgetTargetTone(
+  remainingPercent: number,
+  targetPercent: number,
+  preset: UsageColorPreset,
+): 'over' | 'near' | 'safe' {
+  if (preset === 'remaining') return 'safe'
+  if (remainingPercent < targetPercent) return 'over'
+  const allowance = preset === 'relaxed' ? 15 : 10
+  return remainingPercent - targetPercent <= allowance ? 'near' : 'safe'
+}
+
+export function compactQuotaColor(
+  row: CompactQuotaRow,
+  preset: UsageColorPreset,
+): string {
+  return usageBarColor(row.usedPercent, row.elapsed, preset, row.fresh)
+}
+
 export type ModelSelection = { provider: string; model: string }
 
 export function currentDisplay(
@@ -601,11 +807,12 @@ export function expandedDisplays(
  */
 function accountsOf(status: ProviderStatus | undefined): AccountStatus[] {
   if (status === undefined || status.accounts.length === 0) return []
-  const fallback =
-    status.accounts.find((a) => a.isDefault) ?? status.accounts[0]!
-  return status.accounts
-    .map((a) => (a === fallback ? { ...a, isDefault: true } : a))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+  // Do not promote the first listed account to "default": compact bars must
+  // require an explicit default, while pillAccountOf still falls back to the
+  // first listed account for the text row.
+  return [...status.accounts].sort(
+    (a, b) => Number(b.isDefault) - Number(a.isDefault),
+  )
 }
 
 /** English-dictionary fallback for a missing inject `t` (standalone renders). */
@@ -669,7 +876,11 @@ export function SubscriptionUsageBadge({
   >(undefined)
   const displayMode = useUsageBadgeMode()
   const quotaMode = useQuotaDisplayMode()
-  useQuotaClock()
+  const styleMode = useUsageBadgeStyle()
+  const budgetTargetEnabled = useBudgetTargetLine()
+  const colorPreset = useUsageColorPreset()
+  const quotaNow = useQuotaClock()
+  const now = Math.max(quotaNow, Date.now())
   const current = selection?.provider
   // A child header follows its last aggregated route, including an unknown or
   // non-subscription route; retention and rotation belong to the composer.
@@ -683,8 +894,9 @@ export function SubscriptionUsageBadge({
   // The provider the pill showed when the dialog opened; an open dialog
   // keeps leading with it while the rotation keeps ticking underneath.
   const [dialogLead, setDialogLead] = useState<string | undefined>(undefined)
-  const inflightRef = useRef(false)
-  const mountedRef = useRef(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailure, setRefreshFailure] = useState<UsageAccountFailure>()
+  const cacheSyncRequested = useRef(false)
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   // Composer-only invisible marker locates the host stats row even while the
@@ -703,128 +915,114 @@ export function SubscriptionUsageBadge({
   const lastKnownRef = useRef(new Map<string, UsageWindow[]>())
   const lastCreditsRef = useRef(new Map<string, UsageCredit[]>())
   const observationsRef = useRef(
-    new Map<string, { observedAt?: number | undefined; stale: boolean }>(),
+    new Map<
+      string,
+      {
+        observedAt?: number | undefined
+        stale: boolean
+        refreshFailed?: boolean
+      }
+    >(),
+  )
+  const plansRef = useRef(new Map<string, string>())
+  const lastRoundRef = useRef<
+    Extract<BadgeRoundOutcome, { kind: 'completed' }> | undefined
+  >(undefined)
+  const failureVersionsRef = useRef(new Map<string, number>())
+  const errorStateRef = useRef<UsageRefreshErrorState>(
+    emptyUsageRefreshErrors(),
   )
 
-  const refresh = useCallback(async (): Promise<void> => {
-    if (rpc === undefined || inflightRef.current) return
-    inflightRef.current = true
-    try {
-      const { roster, refreshed, visibleModels, preloadedUsage, magpieState } =
-        await loadBadgeRoster(rpc)
-      if (!mountedRef.current) return
-
-      const lastKnown = lastKnownRef.current
-      const lastCredits = lastCreditsRef.current
-      // Drop last-known state for anything no longer logged in — that is a
-      // real signal, unlike a fetch failure.
-      const live = new Set(
-        roster.map(({ provider, account }) => usageKeyOf(provider, account)),
-      )
-      for (const key of lastKnown.keys()) {
-        const provider = key.split(':', 1)[0] as BadgeProvider
-        const removedMagpieProvider =
-          magpieState !== 'unavailable' && isMagpieBadgeProvider(provider)
-        if (
-          (refreshed.has(provider) || removedMagpieProvider) &&
-          !live.has(key)
-        ) {
-          lastKnown.delete(key)
-          lastCredits.delete(key)
-          observationsRef.current.delete(key)
-        }
-      }
-
-      const results = await Promise.allSettled(
-        roster.map(async ({ provider, account }) => {
-          const key = usageKeyOf(provider, account)
-          const usage =
-            preloadedUsage.get(key) ??
-            (await usageOf(rpc, { provider, account }))
-          return { provider, account, usage }
-        }),
-      )
-      if (!mountedRef.current) return
-
-      for (const { provider, account } of roster) {
-        const key = usageKeyOf(provider, account)
-        observationsRef.current.set(key, {
-          ...observationsRef.current.get(key),
-          stale: true,
-        })
-      }
-      const plans = new Map<string, string>()
-      for (const r of results) {
-        if (r.status !== 'fulfilled') continue // keep whatever is cached for this account
-        const { provider, account, usage } = r.value
-        const key = usageKeyOf(provider, account)
-        if (usage.plan !== undefined) plans.set(key, usage.plan)
-        const hasCredits =
-          usage.credits !== undefined && usage.credits.length > 0
-        if (hasCredits) lastCredits.set(key, usage.credits!)
-        else lastCredits.delete(key)
-        if (!usage.supported) {
-          lastKnown.delete(key)
-          lastCredits.delete(key)
-          observationsRef.current.delete(key)
-          continue
-        }
-        if (!usage.windows || usage.windows.length === 0) {
-          lastKnown.delete(key)
-          if (hasCredits) {
-            observationsRef.current.set(key, {
-              observedAt: usage.observedAt ?? Date.now(),
-              stale: usage.stale === true,
-            })
-          } else observationsRef.current.delete(key)
-          continue
-        }
-        lastKnown.set(key, usage.windows)
-        observationsRef.current.set(key, {
-          observedAt: usage.observedAt ?? Date.now(),
-          stale: usage.stale === true,
-        })
-      }
-
-      setDisplays((previous) => [
-        ...groupUsageDisplays(roster, lastKnown, plans, lastCredits).map(
-          (display) => ({
-            ...display,
-            accounts: display.accounts.map((account) => ({
-              ...account,
-              // Filter only the display row, not lastKnown: restoring visibility
-              // must work even when the next usage request fails and uses cache.
-              windows: visibleUsageWindows(
-                display.provider,
-                account.windows,
-                visibleModels.get(display.provider),
-              ),
-              ...observationsRef.current.get(
-                `${display.provider}:${account.key}`,
-              ),
-            })),
-          }),
-        ),
-        ...previous
-          .filter(
-            (display) =>
-              !refreshed.has(display.provider) &&
-              !(
-                magpieState !== 'unavailable' &&
-                isMagpieBadgeProvider(display.provider)
-              ),
-          )
-          .map((display) => ({
-            ...display,
-            accounts: display.accounts.map((account) => ({
-              ...account,
-              stale: true,
-            })),
+  const updateDisplays = useCallback((snapshot: BadgeRosterSnapshot): void => {
+    const { roster, refreshed, visibleModels, magpieState } = snapshot
+    setDisplays((previous) => [
+      ...groupUsageDisplays(
+        roster,
+        lastKnownRef.current,
+        plansRef.current,
+        lastCreditsRef.current,
+      ).map((display) => ({
+        ...display,
+        accounts: display.accounts.map((account) => ({
+          ...account,
+          // Filter only the display row, not last-known usage.
+          windows: visibleUsageWindows(
+            display.provider,
+            account.windows,
+            visibleModels.get(display.provider),
+          ),
+          ...observationsRef.current.get(`${display.provider}:${account.key}`),
+        })),
+      })),
+      ...previous
+        .filter(
+          (display) =>
+            !refreshed.has(display.provider) &&
+            !(
+              magpieState !== 'unavailable' &&
+              isMagpieBadgeProvider(display.provider)
+            ),
+        )
+        .map((display) => ({
+          ...display,
+          accounts: display.accounts.map((account) => ({
+            ...account,
+            stale: true,
           })),
-      ])
-    } catch {
-      // Keep cached numbers, but never present failed observations as current.
-      if (mountedRef.current)
+        })),
+    ])
+  }, [])
+
+  const applyUsage = useCallback(
+    (provider: BadgeProvider, account: AccountStatus, usage: ProviderUsage) => {
+      const key = usageKeyOf(provider, account)
+      if (usage.plan !== undefined) plansRef.current.set(key, usage.plan)
+      else plansRef.current.delete(key)
+      const hasCredits = usage.credits !== undefined && usage.credits.length > 0
+      if (hasCredits) lastCreditsRef.current.set(key, usage.credits!)
+      else lastCreditsRef.current.delete(key)
+      if (!usage.supported) {
+        lastKnownRef.current.delete(key)
+        lastCreditsRef.current.delete(key)
+        observationsRef.current.delete(key)
+        return
+      }
+      if (!usage.windows || usage.windows.length === 0) {
+        lastKnownRef.current.delete(key)
+        if (hasCredits) {
+          observationsRef.current.set(key, {
+            observedAt: usage.observedAt ?? Date.now(),
+            stale: usage.stale === true,
+            refreshFailed: usage.refreshFailed === true,
+          })
+        } else observationsRef.current.delete(key)
+        return
+      }
+      lastKnownRef.current.set(key, usage.windows)
+      observationsRef.current.set(key, {
+        observedAt: usage.observedAt ?? Date.now(),
+        stale: usage.stale === true,
+        refreshFailed: usage.refreshFailed === true,
+      })
+    },
+    [],
+  )
+
+  const applyRoundOutcome = useCallback(
+    (outcome: BadgeRoundOutcome): void => {
+      if (outcome.kind === 'status-error') {
+        for (const key of lastKnownRef.current.keys()) failUsage(rpc!, key)
+        for (const [key, observation] of observationsRef.current) {
+          observationsRef.current.set(key, {
+            ...observation,
+            stale: true,
+            refreshFailed: true,
+          })
+        }
+        errorStateRef.current = recordStatusRefreshError(outcome.error)
+        for (const key of lastKnownRef.current.keys())
+          failureVersionsRef.current.set(key, readUsageCacheVersion(rpc!, key))
+        setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
         setDisplays((previous) =>
           previous.map((display) => ({
             ...display,
@@ -834,31 +1032,148 @@ export function SubscriptionUsageBadge({
             })),
           })),
         )
-    } finally {
-      inflightRef.current = false
-    }
+        return
+      }
+      lastRoundRef.current = outcome
+      const { roster, refreshed, magpieState, results } = outcome
+      const live = new Set(
+        roster.map(({ provider, account }) => usageKeyOf(provider, account)),
+      )
+      for (const key of lastKnownRef.current.keys()) {
+        const provider = key.split(':', 1)[0] as BadgeProvider
+        const removedMagpieProvider =
+          magpieState !== 'unavailable' && isMagpieBadgeProvider(provider)
+        if (
+          (refreshed.has(provider) || removedMagpieProvider) &&
+          !live.has(key)
+        ) {
+          lastKnownRef.current.delete(key)
+          lastCreditsRef.current.delete(key)
+          observationsRef.current.delete(key)
+          plansRef.current.delete(key)
+        }
+      }
+      for (const { provider, account } of roster) {
+        const key = usageKeyOf(provider, account)
+        observationsRef.current.set(key, {
+          ...observationsRef.current.get(key),
+          stale: true,
+        })
+      }
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          const { provider, account, usage } = result.value
+          applyUsage(provider, account, usage)
+        }
+      }
+      const keys = roster.map(({ provider, account }) =>
+        usageKeyOf(provider, account),
+      )
+      errorStateRef.current = recordAccountRefreshResults(keys, results)
+      failureVersionsRef.current = new Map(outcome.failureVersions)
+      if (outcome.statusError !== undefined)
+        errorStateRef.current.statusError = outcome.statusError
+      setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
+      updateDisplays(outcome)
+    },
+    [applyUsage, rpc, updateDisplays],
+  )
+
+  // A new connection may reuse account keys for a different user.
+  useEffect(() => {
+    lastRoundRef.current = undefined
+    lastKnownRef.current.clear()
+    lastCreditsRef.current.clear()
+    observationsRef.current.clear()
+    plansRef.current.clear()
+    errorStateRef.current = emptyUsageRefreshErrors()
+    failureVersionsRef.current.clear()
+    cacheSyncRequested.current = false
+    setRefreshFailure(undefined)
+    setDisplays([])
+    setOpen(false)
   }, [rpc])
 
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
+  const syncFromCache = useCallback((): void => {
+    if (rpc === undefined) return
+    if (sharedBadgeRefresh(rpc).isBusy()) {
+      cacheSyncRequested.current = true
+      return
     }
-  }, [])
+    const snapshot = lastRoundRef.current
+    if (snapshot === undefined) return
+    for (const { provider, account } of snapshot.roster) {
+      const key = usageKeyOf(provider, account)
+      const cached = readUsageCache(rpc, key)
+      const failure = errorStateRef.current.accountErrors.get(key)
+      if (failure !== undefined) {
+        const version = readUsageCacheVersion(rpc, key)
+        const failedAt = failureVersionsRef.current.get(key) ?? version
+        if (
+          cached === undefined ||
+          version <= failedAt ||
+          cached.refreshFailed === true
+        )
+          continue
+        errorStateRef.current.accountErrors.delete(key)
+        failureVersionsRef.current.delete(key)
+      } else if (errorStateRef.current.statusError !== undefined) {
+        continue
+      }
+      if (cached !== undefined) applyUsage(provider, account, cached)
+    }
+    setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
+    updateDisplays(snapshot)
+  }, [applyUsage, rpc, updateDisplays])
 
-  // Hidden renders nothing, so it polls nothing; showing it again refreshes at once.
   useEffect(() => {
-    if (displayMode === 'hidden') return
-    void refresh()
-    const timer = setInterval(() => {
-      void refresh()
-    }, USAGE_POLL_INTERVAL_MS)
-    window.addEventListener(USAGE_BADGE_REFRESH_EVENT, refresh)
+    if (rpc === undefined || displayMode === 'hidden') return
+    const sync = (): void => syncFromCache()
+    const unsubscribe = subscribeUsage(rpc, sync)
+    window.addEventListener('focus', sync)
     return () => {
-      clearInterval(timer)
-      window.removeEventListener(USAGE_BADGE_REFRESH_EVENT, refresh)
+      unsubscribe()
+      window.removeEventListener('focus', sync)
     }
-  }, [refresh, displayMode])
+  }, [rpc, displayMode, syncFromCache])
+
+  // Subscribe before requesting so sibling mounts join one round and receive
+  // its outcome without retaining unmounted component closures.
+  useEffect(() => {
+    if (rpc === undefined || displayMode === 'hidden') return
+    let active = true
+    const shared = sharedBadgeRefresh(rpc)
+    const unsubscribe = shared.subscribe({
+      onStart: () => {
+        if (active) setRefreshing(true)
+      },
+      onOutcome: (outcome) => {
+        if (active) applyRoundOutcome(outcome)
+      },
+      onSettled: () => {
+        if (!active) return
+        setRefreshing(false)
+        if (cacheSyncRequested.current) {
+          cacheSyncRequested.current = false
+          syncFromCache()
+        }
+      },
+    })
+    if (shared.isBusy()) setRefreshing(true)
+    const request = (): void => {
+      void shared.request(false)
+    }
+    window.addEventListener(USAGE_BADGE_REFRESH_EVENT, request)
+    void shared.request(false)
+    const timer = setInterval(request, USAGE_POLL_INTERVAL_MS)
+    return () => {
+      active = false
+      clearInterval(timer)
+      window.removeEventListener(USAGE_BADGE_REFRESH_EVENT, request)
+      unsubscribe()
+      setRefreshing(false)
+    }
+  }, [rpc, displayMode, applyRoundOutcome, syncFromCache])
 
   useEffect(() => {
     if (!pollModel) return
@@ -989,6 +1304,31 @@ export function SubscriptionUsageBadge({
         : undefined
       : badgeSelection?.model
   const label = compactSegment(collapsed[0]!, pillModel, translate, quotaMode)
+  const compactRows =
+    styleMode === 'compact'
+      ? compactQuotaRows(collapsed[0]!, now, budgetTargetEnabled)
+      : []
+  const compact = compactRows.length > 0
+  const compactSummary = compactRows
+    .map((row) => {
+      const target =
+        row.target === undefined
+          ? ''
+          : `, ${translate('budgetTargetValue', {
+              percent: Math.round(
+                quotaMode === 'used' ? 100 - row.target : row.target,
+              ),
+            })}`
+      return `${row.shortLabel}: ${quotaText(row.usedPercent, quotaMode, translate)}${target}`
+    })
+    .join(' · ')
+  const accessibleLabel = compact
+    ? [
+        collapsed[0]!.name,
+        translate('quotaDefaultAccount'),
+        compactSummary,
+      ].join(' · ')
+    : label
   // The dialog opens from the badge, so it follows the provider and model the
   // badge shows (a retained subscription when the current model is not one).
   // In `always` mode the pill moves under the cursor, so an open dialog keeps
@@ -1011,12 +1351,40 @@ export function SubscriptionUsageBadge({
   // preview, but only the live route earns the current tag.
   const currentTagProvider = currentDisplay(expanded, current)?.provider
   const title = translate('usageBadgeTitle')
+  const refreshState: UsageRefreshState = refreshing
+    ? 'refreshing'
+    : refreshFailure === undefined
+      ? 'idle'
+      : 'error'
+  const refreshErrorText =
+    refreshFailure?.kind === 'message'
+      ? refreshFailure.message
+      : translate('usageBadgeLatestQuotaUnavailable')
+  const refreshNote =
+    refreshState === 'refreshing'
+      ? translate('usageBadgeRefreshing')
+      : refreshState === 'error'
+        ? translate('usageBadgeRefreshFailed', {
+            message: refreshErrorText,
+          })
+        : undefined
+  const PillIcon =
+    refreshState === 'refreshing'
+      ? RefreshingIcon
+      : refreshState === 'error'
+        ? RefreshFailedIcon
+        : UsageBadgeIcon
 
   const toggle = (): void => {
-    const next = !open
     setDialogLead(collapsed[0]?.provider)
-    setOpen(next)
-    if (next) void refresh()
+    setOpen(!open)
+    if (rpc !== undefined) {
+      const shared = sharedBadgeRefresh(rpc)
+      // Unlike pooled OAuth usage, several external sources fetch even on a
+      // plain read. An idle ineligible click must therefore use local cache.
+      if (!shared.isBusy() && !shared.allowsForce()) syncFromCache()
+      else void shared.request(true)
+    }
   }
 
   const pill = (
@@ -1025,11 +1393,22 @@ export function SubscriptionUsageBadge({
       <button
         type="button"
         className="dsh-subscription-usage-pill"
-        style={{ ...styles.pill, ...(hover || open ? styles.pillActive : {}) }}
+        data-subscription-quota-style={compact ? 'compact' : 'text'}
+        style={{
+          ...styles.pill,
+          ...(compact ? styles.compactPill : {}),
+          ...(hover || open ? styles.pillActive : {}),
+        }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${title} · ${label}`}
-        title={title}
+        aria-busy={refreshing || undefined}
+        aria-label={[title, accessibleLabel, refreshNote]
+          .filter(Boolean)
+          .join(' · ')}
+        title={[title, compact ? accessibleLabel : undefined, refreshNote]
+          .filter(Boolean)
+          .join(' · ')}
+        data-refresh-state={refreshState}
         onMouseEnter={() => {
           setHover(true)
         }}
@@ -1038,8 +1417,84 @@ export function SubscriptionUsageBadge({
         }}
         onClick={toggle}
       >
-        <UsageBadgeIcon />
-        <span style={styles.label}>{label}</span>
+        <span
+          className="dsh-subscription-usage-pill-icon"
+          style={refreshState === 'error' ? styles.iconError : styles.icon}
+        >
+          <PillIcon />
+        </span>
+        {compact ? (
+          <>
+            <span style={styles.label} aria-hidden="true">
+              {collapsed[0]!.name}
+            </span>
+            <span style={styles.compactStack} aria-hidden="true">
+              {compactRows.map((row) => {
+                const tone =
+                  row.target === undefined
+                    ? undefined
+                    : budgetTargetTone(
+                        row.remainingPercent,
+                        row.target,
+                        colorPreset,
+                      )
+                return (
+                  <span
+                    key={row.kind}
+                    style={styles.compactLine}
+                    data-subscription-quota-row={row.kind}
+                  >
+                    <span style={styles.compactShortLabel}>
+                      {row.shortLabel}
+                    </span>
+                    <span
+                      style={styles.compactTrack}
+                      data-subscription-quota-track={row.kind}
+                    >
+                      <span
+                        data-subscription-quota-fill={row.kind}
+                        data-subscription-quota-remaining={Math.round(
+                          row.remainingPercent,
+                        )}
+                        data-subscription-quota-displayed={Math.round(
+                          quotaMode === 'used'
+                            ? row.usedPercent
+                            : row.remainingPercent,
+                        )}
+                        style={{
+                          ...styles.compactFill,
+                          width: `${quotaMode === 'used' ? row.usedPercent : row.remainingPercent}%`,
+                          background: compactQuotaColor(row, colorPreset),
+                        }}
+                      />
+                      {row.target !== undefined && (
+                        <span
+                          data-subscription-budget-target={row.kind}
+                          data-subscription-budget-percent={Math.round(
+                            row.target,
+                          )}
+                          data-subscription-budget-tone={tone}
+                          style={{
+                            ...styles.budgetTargetMarker,
+                            left: `clamp(1px, ${quotaMode === 'used' ? 100 - row.target : row.target}%, calc(100% - 1px))`,
+                            background:
+                              tone === 'over'
+                                ? 'var(--dsw-alias-state-error-primary)'
+                                : tone === 'near'
+                                  ? 'var(--dsw-alias-state-warn-label)'
+                                  : 'var(--dsw-alias-label-primary)',
+                          }}
+                        />
+                      )}
+                    </span>
+                  </span>
+                )
+              })}
+            </span>
+          </>
+        ) : (
+          <span style={styles.label}>{label}</span>
+        )}
       </button>
       {open &&
         createPortal(
@@ -1055,8 +1510,16 @@ export function SubscriptionUsageBadge({
                 <UsageBadgeIcon />
                 {title}
               </span>
+              {refreshState === 'refreshing' && (
+                <span style={styles.titleStatus}>{refreshNote}</span>
+              )}
             </div>
             <div style={styles.titleRule} aria-hidden />
+            {refreshState === 'error' && (
+              <div role="status" style={styles.refreshError}>
+                {refreshNote}
+              </div>
+            )}
             {expanded.map((d, index) => (
               <section
                 key={d.provider}
@@ -1360,11 +1823,68 @@ const styles: Record<string, CSSProperties> = {
     display: 'inline-flex',
     cursor: 'pointer',
   },
+  compactPill: {
+    minHeight: 28,
+    padding: '2px 4px',
+    gap: 5,
+    justifyContent: 'center',
+  },
+  compactStack: {
+    display: 'inline-flex',
+    flexShrink: 0,
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  compactLine: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    height: 9,
+  },
+  compactShortLabel: {
+    width: 18,
+    minWidth: 18,
+    textAlign: 'right',
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontSize: 9,
+    lineHeight: '10px',
+  },
+  compactTrack: {
+    width: 48,
+    height: 6,
+    display: 'block',
+    position: 'relative',
+    borderRadius: 999,
+    overflow: 'visible',
+    background: 'var(--dsw-alias-border-l2)',
+  },
+  compactFill: {
+    display: 'block',
+    height: '100%',
+    borderRadius: 'inherit',
+  },
+  budgetTargetMarker: {
+    position: 'absolute',
+    top: -1,
+    height: 8,
+    width: 2,
+    borderRadius: 999,
+    transform: 'translateX(-50%)',
+    boxShadow: '0 0 0 1px var(--dsw-alias-bg-layer-1)',
+    pointerEvents: 'none',
+  },
   pillActive: {
     background: 'var(--dsw-alias-interactive-bg-hover)',
     color: 'var(--dsw-alias-label-secondary)',
   },
   label: { textOverflow: 'ellipsis', minWidth: 0, overflow: 'hidden' },
+  icon: { display: 'inline-flex', flexShrink: 0 },
+  iconError: {
+    display: 'inline-flex',
+    flexShrink: 0,
+    color: 'var(--dsw-alias-state-error-primary)',
+  },
   // Mirrors the host stat-dialog panel. The menu fill is translucent by
   // design and only the host's backdrop blur keeps it readable as a surface:
   // without the blur the transcript behind the dialog stays sharp and shows
@@ -1407,6 +1927,16 @@ const styles: Record<string, CSSProperties> = {
   titleRule: {
     borderTop: '0.5px solid var(--dsw-alias-border-l2)',
     marginBottom: 10,
+  },
+  titleStatus: {
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontWeight: 400,
+    whiteSpace: 'nowrap',
+  },
+  refreshError: {
+    color: 'var(--dsw-alias-state-error-primary)',
+    marginBottom: 10,
+    overflowWrap: 'anywhere',
   },
   section: {
     marginTop: 12,

@@ -496,7 +496,7 @@ test('fetchGrokUsage tolerates a null config and non-2xx responses', async () =>
   await assert.rejects(fetchGrokUsage(grokSession, failing), /grok billing/)
 })
 
-test('fetchGrokUsage extracts reset window when creditUsagePercent is absent but currentPeriod is present', async () => {
+test('fetchGrokUsage never invents 0% when currentPeriod has no creditUsagePercent', async () => {
   const { fetchFn } = fakeFetch({
     config: {
       currentPeriod: {
@@ -506,11 +506,18 @@ test('fetchGrokUsage extracts reset window when creditUsagePercent is absent but
     },
   })
   const usage = await fetchGrokUsage(grokSession, fetchFn)
-  assert.ok(usage.windows)
-  assert.equal(usage.windows.length, 1)
-  assert.equal(usage.windows[0]?.kind, 'weekly')
-  assert.equal(usage.windows[0]?.usedPercent, 0)
-  assert.equal(usage.windows[0]?.resetsAt, Date.parse('2026-09-10T12:00:00Z'))
+  assert.deepEqual(usage.windows, [])
+})
+
+test('fetchGrokUsage never invents 0% for a legacy limit without used', async () => {
+  const { fetchFn } = fakeFetch({
+    config: {
+      monthlyLimit: { val: 50 },
+      billingPeriodEnd: '2026-09-10T12:00:00Z',
+    },
+  })
+  const usage = await fetchGrokUsage(grokSession, fetchFn)
+  assert.deepEqual(usage.windows, [])
 })
 
 /** Mount the plugin with fake llm/connection; return the RPC handler. */
@@ -572,6 +579,19 @@ test('usage endpoint: payload validation rejects a non-boolean force flag', asyn
   )
   assert.equal(result.ok, false)
   if (!result.ok) assert.equal(result.error.code, 'bad-request')
+})
+
+test('usage endpoint: resetPoolHealth must be a boolean when present', async () => {
+  const handler = await mount()
+  for (const value of [null, 'false', 0, {}]) {
+    const result = await handler(
+      'usage',
+      { provider: 'codex', account: 'a1', resetPoolHealth: value },
+      new AbortController().signal,
+    )
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.equal(result.error.code, 'bad-request')
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -689,6 +709,33 @@ test('usage(): a forced refresh fires the onUsageForced callback once with (prov
   assert.deepEqual(forced, ['codex/a1'])
 })
 
+test('usage(): badge force preserves inference health while Settings keeps retry-now', async () => {
+  const forced: string[] = []
+  const poolUsage = new PoolUsageTracker(
+    () => () => Promise.resolve({ supported: true, windows: [] }),
+  )
+  const controller = new SubscriptionsAuthController(
+    new OAuthFlowManager(),
+    new DeviceFlowManager(),
+    () => {},
+    () => undefined,
+    { codex: unreachableFetcher },
+    undefined,
+    poolUsage,
+    {},
+    {},
+    undefined,
+    (provider, account) => forced.push(`${provider}/${account}`),
+  )
+  const signal = new AbortController().signal
+  await controller.usage('codex', 'a1', signal, false, false)
+  assert.deepEqual(forced, [], 'a plain read never clears health')
+  await controller.usage('codex', 'a1', signal, true, false)
+  assert.deepEqual(forced, [], 'a badge recheck preserves health')
+  await controller.usage('codex', 'a1', signal, true)
+  assert.deepEqual(forced, ['codex/a1'], 'Settings retains retry-now')
+})
+
 test('usage(): a forced refresh fires the callback before the fetch and even when the fetch fails', async () => {
   // A stale cooldown must be lifted even if the re-check itself fails; the
   // next real request re-proves health and re-marks the cooldown if the
@@ -797,10 +844,12 @@ test('usage(): with no pool tracker (pool disabled), every call hits the raw fet
 test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous outcomes', async () => {
   let submissions = 0
   let ambiguous = false
+  let noop = false
   let invalidations = 0
   const redemption = new ResetRedemption(
     async () => ({
       supported: true,
+      plan: 'plus',
       windows: [
         { kind: 'weekly', usedPercent: 92, resetsAt: Date.now() + 120_000 },
       ],
@@ -812,7 +861,10 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
       assert.match(request, /^[0-9a-f-]{36}$/)
       assert.equal(signal.aborted, false)
       submissions++
+      if (noop) return 'nothing_to_reset'
       if (ambiguous) throw new Error('lost response')
+      return 'reset'
+      return 'reset'
     },
     () => {
       invalidations++
@@ -867,17 +919,32 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
       { account: 'a1', ticket: confirmation.ticket },
       signal,
     ),
-    { ok: true, value: { ok: true } },
+    { ok: true, value: { ok: true, outcome: 'reset' } },
   )
   assert.equal(submissions, 1)
   assert.equal(invalidations, 1)
   const again = await fake.handler('prepareReset', { account: 'a1' }, signal)
   assert.equal(again.ok, true)
   if (!again.ok) return
+  noop = true
+  assert.deepEqual(
+    await fake.handler(
+      'consumeReset',
+      { account: 'a1', ticket: (again.value as { ticket: string }).ticket },
+      signal,
+    ),
+    { ok: true, value: { ok: true, outcome: 'nothing_to_reset' } },
+  )
+  assert.equal(invalidations, 2)
+  // The no-op did not park the account, so a later reset can be prepared.
+  noop = false
   ambiguous = true
+  const third = await fake.handler('prepareReset', { account: 'a1' }, signal)
+  assert.equal(third.ok, true)
+  if (!third.ok) return
   const failed = await fake.handler(
     'consumeReset',
-    { account: 'a1', ticket: (again.value as { ticket: string }).ticket },
+    { account: 'a1', ticket: (third.value as { ticket: string }).ticket },
     signal,
   )
   assert.equal(failed.ok, false)
@@ -885,6 +952,6 @@ test('reset RPC requires a prepared account-bound ticket and surfaces ambiguous 
   const blocked = await fake.handler('prepareReset', { account: 'a1' }, signal)
   assert.equal(blocked.ok, false)
   if (!blocked.ok) assert.match(blocked.error.message, /uncertain/)
-  assert.equal(submissions, 2)
-  assert.equal(invalidations, 2)
+  assert.equal(submissions, 3)
+  assert.equal(invalidations, 3)
 })

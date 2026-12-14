@@ -347,3 +347,31 @@ test('Magpie manual remote usage uses asked=1 with its custom ref and cancellati
   await controller.usage('magpie', signal, true)
   assert.equal(calls, 1)
 })
+
+test('Magpie explicit refreshes share one asked=1 round per minute across connections', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  const urls: string[] = []
+  const controller = new ExternalUsageController(
+    async () => ({ value: 'gateway-secret' }),
+    (async (url: string | URL | Request) => {
+      urls.push(String(url))
+      return Response.json({ data: [] })
+    }) as typeof fetch,
+    { magpie: 'CUSTOM_MAGPIE_REF' },
+    undefined,
+    'https://gateway.example.invalid/v1',
+  )
+  const signal = new AbortController().signal
+  await controller.usage('magpie', signal, true)
+  await controller.usage('magpie', signal, true)
+  assert.deepEqual(urls, [
+    'https://gateway.example.invalid/v1/magpie/quotas?asked=1',
+    'https://gateway.example.invalid/v1/magpie/quotas',
+  ])
+  t.mock.timers.tick(60_000)
+  await controller.usage('magpie', signal, true)
+  assert.equal(
+    urls[2],
+    'https://gateway.example.invalid/v1/magpie/quotas?asked=1',
+  )
+})

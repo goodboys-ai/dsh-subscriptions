@@ -47,7 +47,7 @@ export const HOST_CONTRACT = {
    */
   icons: {
     package: '@deepseek-ai/dsh-client-ui-primitives',
-    names: ['Sparkle', 'DataOutline'],
+    names: ['Sparkle', 'DataOutline', 'LoadingOutline', 'WarningOutline'],
   },
 
   /** Slots the client registers into, each with the package that renders its outlet. */

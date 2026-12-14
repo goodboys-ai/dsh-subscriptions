@@ -35,6 +35,8 @@ const result = await build({
       load(id) {
         return id === '\0subscription-test-host-primitives'
           ? `export const IconDataOutlineRegular = () => null
+             export const IconLoadingOutlineRegular = () => null
+             export const IconWarningOutlineRegular = () => null
              export const useDismissOnOutsidePointer = () => {}`
           : null
       },

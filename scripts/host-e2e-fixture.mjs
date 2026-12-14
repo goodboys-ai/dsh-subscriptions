@@ -322,6 +322,15 @@ export const FIXTURE_REQUESTS = {
   },
 }
 
+// The status-bar refresh uses Magpie's explicit asked=1 path. Serve the same
+// fixture body without a second copy, and keep it optional.
+FIXTURE_REQUESTS[
+  'GET https://magpie.fixture.invalid/v1/magpie/quotas?asked=1'
+] = {
+  ...FIXTURE_REQUESTS['GET https://magpie.fixture.invalid/v1/magpie/quotas'],
+  required: false,
+}
+
 /**
  * Provider requests the preload refuses on purpose. They are model catalog
  * discovery and the client-version lookups behind it. The plugin must

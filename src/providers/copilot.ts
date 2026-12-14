@@ -34,8 +34,15 @@ import type { CopilotSession } from '../auth/store.js'
 import type { ProviderId } from '../auth/store.js'
 import type { PoolAdapter } from './pool.js'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
-import { resolveImages } from '../translate/resolved.js'
+import {
+  hostSupportsImageOffload,
+  IMAGE_OFFLOAD_REQUIRED,
+  reactiveImageOffloadCount,
+  resolveImages,
+} from '../translate/resolved.js'
 import type {
+  HostPathMapper,
+  ImageRequestLimit,
   TranslatableBlock,
   TranslatableMessage,
 } from '../translate/resolved.js'
@@ -1121,6 +1128,13 @@ export class CopilotResponsesItemNormalizer {
   }
 }
 
+/** Outgoing per-image cap; total gateway limits remain a 413 response concern. */
+export const COPILOT_IMAGE_LIMIT: ImageRequestLimit = {
+  maxEdge: 2000,
+  maxBytes: 3_145_728,
+  softBytes: 1_000_000,
+}
+
 /** Constructor dependencies for {@link CopilotAdapter}. */
 export interface CopilotAdapterOptions {
   models: readonly ModelEntry[]
@@ -1136,6 +1150,8 @@ export interface CopilotAdapterOptions {
   fetchFn?: FetchFn
   /** Resolve the attachment service per request; absent means image requests fail loudly. */
   resolveAttachments?: () => AttachmentStore | undefined
+  /** Resolve the execution filesystem's host-path mapper for offload placeholders. */
+  resolveHostPathMapper?: () => HostPathMapper | undefined
   /** Durable catalog store seeding capability metadata across restarts. */
   catalogStore?: CatalogPersistence
   /** How long this route may hold a turn open waiting for a rate-limit window; defaults to waiting on, six-hour ceiling. */
@@ -1644,6 +1660,8 @@ export class CopilotAdapter extends LlmAdapter {
       options.messages,
       this.options.resolveAttachments?.(),
       signal,
+      COPILOT_IMAGE_LIMIT,
+      this.options.resolveHostPathMapper?.(),
     )
     const hasVision = hasVisionBlocks(messages)
     const effectiveOptions =
@@ -1667,7 +1685,7 @@ export class CopilotAdapter extends LlmAdapter {
             effectiveOptions,
             toChatMessages(messages, effectiveOptions.system),
           )
-    return hostFetch(
+    const response = await hostFetch(
       wire === 'responses' ? COPILOT_RESPONSES_URL : COPILOT_API_URL,
       {
         method: 'POST',
@@ -1684,5 +1702,18 @@ export class CopilotAdapter extends LlmAdapter {
         signal,
       },
     )
+    if (response.status === 413 && hostSupportsImageOffload()) {
+      const offloadImages = reactiveImageOffloadCount(messages)
+      if (offloadImages > 0) {
+        await response.body?.cancel().catch(() => {})
+        throw new LlmError(
+          `copilot API rejected the request as too large (HTTP 413); ` +
+            `offloading ${offloadImages} oldest image(s) to retry`,
+          IMAGE_OFFLOAD_REQUIRED,
+          { status: 413, offloadImages } as ErrorOptions,
+        )
+      }
+    }
+    return response
   }
 }

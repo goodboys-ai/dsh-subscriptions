@@ -16,6 +16,7 @@ import {
   DEFAULT_OLLAMA_BASE_URL,
 } from './ollama.js'
 import type { ProviderUsage } from './common.js'
+import { BADGE_FORCE_MIN_INTERVAL_MS } from '../usage/refresh-policy.js'
 
 /** Usage-only sources whose model routes are supplied by the DSH base install. */
 export type ExternalUsageSource =
@@ -68,6 +69,8 @@ const DEFAULT_REFS: Record<ExternalUsageSource, string> = {
 const MAGPIE_PROBE_TTL_MS = 30_000
 
 export class ExternalUsageController {
+  /** Shared across tabs: only one explicit Magpie refresh per minute. */
+  private readonly lastExplicitForceAt = new Map<ExternalUsageSource, number>()
   private readonly refs: Record<ExternalUsageSource, LiveValue>
   private readonly ollamaBaseURL: LiveValue
   private readonly magpieBaseURL: LiveValue
@@ -152,6 +155,13 @@ export class ExternalUsageController {
     const ref = valueOf(this.refs[source])
     const ollamaBase = valueOf(this.ollamaBaseURL)
     const magpieBase = valueOf(this.magpieBaseURL)
+    const now = Date.now()
+    const lastForce = this.lastExplicitForceAt.get(source)
+    const explicitForce =
+      force === true &&
+      (lastForce === undefined ||
+        now - lastForce >= BADGE_FORCE_MIN_INTERVAL_MS)
+    if (explicitForce) this.lastExplicitForceAt.set(source, now)
     const credential = await this.resolveCredential(ref)
     if (source === 'magpie') {
       return fetchMagpieUsage(
@@ -159,7 +169,7 @@ export class ExternalUsageController {
         magpieBase,
         this.http,
         signal,
-        force === true,
+        explicitForce,
       )
     }
     if (credential?.value === undefined || credential.value.length === 0) {
