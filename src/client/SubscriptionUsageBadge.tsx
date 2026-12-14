@@ -466,10 +466,13 @@ function sharedBadgeRefresh(
                   ? await usageOf(rpc, { provider, account }, force)
                   : (readUsageCache(rpc, key) ?? preloaded)
 
+              const finalUsage = readUsageCache(rpc, key) ?? usage
+              if (finalUsage.refreshFailed === true)
+                failureVersions.set(key, readUsageCacheVersion(rpc, key))
               return {
                 provider,
                 account,
-                usage: readUsageCache(rpc, key) ?? usage,
+                usage: finalUsage,
               }
             } catch (error) {
               failureVersions.set(key, readUsageCacheVersion(rpc, key))
@@ -1067,9 +1070,7 @@ export function SubscriptionUsageBadge({
         usageKeyOf(provider, account),
       )
       errorStateRef.current = recordAccountRefreshResults(keys, results)
-      failureVersionsRef.current.clear()
-      for (const key of errorStateRef.current.accountErrors.keys())
-        failureVersionsRef.current.set(key, readUsageCacheVersion(rpc!, key))
+      failureVersionsRef.current = new Map(outcome.failureVersions)
       if (outcome.statusError !== undefined)
         errorStateRef.current.statusError = outcome.statusError
       setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
