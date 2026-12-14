@@ -386,7 +386,7 @@ test('quotaFor: near-full members retain urgency for fallback ordering', async (
   assert.ok(quota.urgency < 0.01)
 })
 
-test('quotaFor: stale cached 100% recomputes exhaustion without awaiting refresh', async () => {
+test('quotaFor: stale cached 100% revalidates exhaustion before routing', async () => {
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
     release = resolve
@@ -410,11 +410,16 @@ test('quotaFor: stale cached 100% recomputes exhaustion without awaiting refresh
   const first = await tracker.quotaFor(MEMBER)
   assert.equal(first.exhausted, true)
   await new Promise((resolve) => setTimeout(resolve, 15))
-  const stale = await tracker.quotaFor(MEMBER)
-  assert.equal(stale.exhausted, true)
-  assert.equal(stale.available, false)
-  assert.equal(calls.count, 2, 'the refresh started but was not awaited')
+  const pending = tracker.quotaFor(MEMBER)
+  assert.equal(
+    calls.count,
+    2,
+    'the stale exhaustion started a blocking revalidation',
+  )
   release()
+  const revalidated = await pending
+  assert.equal(revalidated.exhausted, false)
+  assert.equal(revalidated.available, true)
 })
 
 test('quotaFor: failed forced refresh retains cached exhaustion but not urgency', async () => {
@@ -511,4 +516,79 @@ test('snapshotFor: a discarded fetch that fails after a newer success cannot cac
     11,
     'the late failure must not displace the fresh success',
   )
+})
+
+test('quotaFor: freshEvidence requires a successful snapshot with an applicable window', async () => {
+  const success = trackerOf(async () => OK_USAGE)
+  const quota = await success.tracker.quotaFor(MEMBER, false, { fresh: true })
+  assert.equal(quota.freshEvidence, true)
+
+  const unsupported = trackerOf(async () => ({ supported: false }))
+  assert.equal(
+    (await unsupported.tracker.quotaFor(MEMBER, false, { fresh: true }))
+      .freshEvidence,
+    undefined,
+  )
+
+  const unrelated = trackerOf(async () => ({
+    supported: true,
+    windows: [{ kind: 'other', scope: 'another-model', usedPercent: 10 }],
+  }))
+  assert.equal(
+    (await unrelated.tracker.quotaFor(MEMBER, false, { fresh: true }))
+      .freshEvidence,
+    undefined,
+  )
+
+  const failed = trackerOf(async () => {
+    throw new Error('usage endpoint offline')
+  })
+  assert.equal(
+    (await failed.tracker.quotaFor(MEMBER, false, { fresh: true }))
+      .freshEvidence,
+    undefined,
+  )
+})
+
+test('quotaFor: fresh mode awaits revalidation instead of serving a stale snapshot', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const tracker = new PoolUsageTracker(
+    () => async () => {
+      calls += 1
+      return calls === 1 ? OK_USAGE : gate.then(() => OK_USAGE)
+    },
+    10,
+  )
+  await tracker.quotaFor(MEMBER)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const pending = tracker.quotaFor(MEMBER, false, { fresh: true })
+  assert.equal(calls, 2, 'fresh mode started a blocking revalidation')
+  release()
+  const quota = await pending
+  assert.equal(quota.freshEvidence, true)
+})
+
+test('quotaFor: an inference-expired lookup cannot provide fresh reconciliation evidence', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const tracker = new PoolUsageTracker(() => async () => {
+    calls += 1
+    return calls === 1 ? OK_USAGE : gate.then(() => OK_USAGE)
+  })
+  assert.equal((await tracker.quotaFor(MEMBER)).freshEvidence, true)
+  const pending = tracker.quotaFor(MEMBER, false, {
+    fresh: true,
+    minFetchedAt: Date.now() + 1000,
+  })
+  tracker.expire(MEMBER.provider, MEMBER.account)
+  release()
+  const expired = await pending
+  assert.equal(expired.freshEvidence, undefined)
 })

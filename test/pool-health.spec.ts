@@ -15,6 +15,7 @@ import {
   AUTH_COOLDOWN_MS,
   classifyPoolFailure,
   DEFAULT_QUOTA_COOLDOWN_MS,
+  MAX_QUOTA_COOLDOWN_MS,
   memberKey,
   PoolHealthRegistry,
   TRANSIENT_COOLDOWN_MS,
@@ -248,4 +249,89 @@ test('PoolHealthRegistry: clear drops one account, or the whole provider when no
   registry.clear('codex')
   assert.equal(registry.isMemberAvailable('codex', 'a2', 'a', 0), true)
   assert.equal(registry.isMemberAvailable('claude', 'a1', 'c', 0), false)
+})
+
+test('classifyPoolFailure: account quota caps internal cooldown but preserves the genuine reset', () => {
+  const resetMs = 41 * 3_600_000
+  const action = classifyPoolFailure(
+    new LlmError('weekly window exhausted', 'RATE_LIMIT', {
+      providerRetryAfterMs: resetMs,
+    }),
+    'codex',
+  )
+  assert.deepEqual(action, {
+    action: 'switch',
+    cooldownMs: MAX_QUOTA_COOLDOWN_MS,
+    retryAfterMs: resetMs,
+    reason: 'RATE_LIMIT',
+    scope: 'account',
+  })
+  const short = classifyPoolFailure(
+    new LlmError('burst', 'RATE_LIMIT', { providerRetryAfterMs: 90_000 }),
+    'codex',
+  )
+  assert.deepEqual(short, {
+    action: 'switch',
+    cooldownMs: 90_000,
+    reason: 'RATE_LIMIT',
+    scope: 'account',
+  })
+})
+
+test('PoolHealthRegistry: long quota reconcile uses record ids and keeps real retry deadlines', () => {
+  const registry = new PoolHealthRegistry()
+  const key = accountKey('codex', 'a1')
+  const resetMs = 41 * 3_600_000
+  registry.markUnavailable(key, MAX_QUOTA_COOLDOWN_MS, 'RATE_LIMIT', 0, {
+    retryAfterMs: resetMs,
+  })
+  const target = registry.reconcilableQuotaRecord('codex', 'a1', 'm', 0)
+  assert.ok(target)
+  assert.equal(target.key, key)
+  assert.equal(registry.earliestRecovery(new Set([key]), 0), resetMs)
+  assert.equal(
+    registry.blockingRecords('codex', 'a1', 'm', 0)[0]?.unavailableUntil,
+    MAX_QUOTA_COOLDOWN_MS,
+  )
+  assert.equal(registry.releaseQuotaRecord(key, target.id + 1), false)
+  assert.equal(registry.releaseQuotaRecord(key, target.id), true)
+  assert.equal(registry.isMemberAvailable('codex', 'a1', 'm', 0), true)
+})
+
+test('PoolHealthRegistry: short backoffs and member/auth blockers are not reconcilable', () => {
+  const registry = new PoolHealthRegistry()
+  const account = accountKey('codex', 'a1')
+  registry.markUnavailable(account, 90_000, 'RATE_LIMIT', 0)
+  assert.equal(
+    registry.reconcilableQuotaRecord('codex', 'a1', 'm', 0),
+    undefined,
+  )
+  assert.equal(registry.isMemberAvailable('codex', 'a1', 'm', 90_001), true)
+  registry.markUnavailable(
+    account,
+    MAX_QUOTA_COOLDOWN_MS,
+    'RATE_LIMIT',
+    90_001,
+    {
+      retryAfterMs: 41 * 3_600_000,
+    },
+  )
+  assert.ok(registry.reconcilableQuotaRecord('codex', 'a1', 'm', 90_001))
+  registry.markUnavailable(
+    memberKey('codex', 'a1', 'm'),
+    2 * MAX_QUOTA_COOLDOWN_MS,
+    'SERVER',
+    90_001,
+  )
+  assert.equal(
+    registry.reconcilableQuotaRecord('codex', 'a1', 'm', 90_001),
+    undefined,
+  )
+  registry.markUnavailable(account, 24 * 3_600_000, 'AUTH', 90_001)
+  assert.equal(
+    registry.reconcilableQuotaRecord('codex', 'a1', 'm', 90_001),
+    undefined,
+  )
+  assert.equal(registry.clearQuotaCooldowns('codex', 'a1'), 0)
+  assert.equal(registry.isMemberAvailable('codex', 'a1', 'm', 90_001), false)
 })
