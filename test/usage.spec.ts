@@ -574,6 +574,19 @@ test('usage endpoint: payload validation rejects a non-boolean force flag', asyn
   if (!result.ok) assert.equal(result.error.code, 'bad-request')
 })
 
+test('usage endpoint: resetPoolHealth must be a boolean when present', async () => {
+  const handler = await mount()
+  for (const value of [null, 'false', 0, {}]) {
+    const result = await handler(
+      'usage',
+      { provider: 'codex', account: 'a1', resetPoolHealth: value },
+      new AbortController().signal,
+    )
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.equal(result.error.code, 'bad-request')
+  }
+})
+
 // ---------------------------------------------------------------------------
 // SubscriptionsAuthController.usage(): delegation to the pool's usage cache.
 // The RPC and mount() tests above only exercise the "no pool tracker yet"
@@ -687,6 +700,33 @@ test('usage(): a forced refresh fires the onUsageForced callback once with (prov
   assert.deepEqual(forced, [], 'an unforced lookup must not fire the callback')
   await controller.usage('codex', 'a1', signal, true)
   assert.deepEqual(forced, ['codex/a1'])
+})
+
+test('usage(): badge force preserves inference health while Settings keeps retry-now', async () => {
+  const forced: string[] = []
+  const poolUsage = new PoolUsageTracker(
+    () => () => Promise.resolve({ supported: true, windows: [] }),
+  )
+  const controller = new SubscriptionsAuthController(
+    new OAuthFlowManager(),
+    new DeviceFlowManager(),
+    () => {},
+    () => undefined,
+    { codex: unreachableFetcher },
+    undefined,
+    poolUsage,
+    {},
+    {},
+    undefined,
+    (provider, account) => forced.push(`${provider}/${account}`),
+  )
+  const signal = new AbortController().signal
+  await controller.usage('codex', 'a1', signal, false, false)
+  assert.deepEqual(forced, [], 'a plain read never clears health')
+  await controller.usage('codex', 'a1', signal, true, false)
+  assert.deepEqual(forced, [], 'a badge recheck preserves health')
+  await controller.usage('codex', 'a1', signal, true)
+  assert.deepEqual(forced, ['codex/a1'], 'Settings retains retry-now')
 })
 
 test('usage(): a forced refresh fires the callback before the fetch and even when the fetch fails', async () => {

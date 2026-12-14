@@ -8,10 +8,7 @@ import type {
 } from './SubscriptionsSection.js'
 import { callSubscriptionsAuth } from './subscriptions-rpc.js'
 import { subscriptionCardStyles as styles } from './subscription-card-styles.js'
-import {
-  USAGE_BADGE_REFRESH_EVENT,
-  useQuotaDisplayMode,
-} from './usage-badge-preferences.js'
+import { useQuotaDisplayMode } from './usage-badge-preferences.js'
 import { UsageMeter } from './UsageMeter.js'
 import { quotaText, useQuotaClock } from './quota-display.js'
 import { magpieCreditLabel } from './magpie-display.js'
@@ -109,7 +106,6 @@ export function ExternalUsageCards({
           [source]: value.observedAt ?? Date.now(),
         }))
         setErrors((prev) => ({ ...prev, [source]: undefined }))
-        window.dispatchEvent(new Event(USAGE_BADGE_REFRESH_EVENT))
       } catch (error) {
         setErrors((prev) => ({ ...prev, [source]: errorText(error) }))
       } finally {

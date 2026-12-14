@@ -186,11 +186,10 @@ test('snapshotFor: a rate limit after a prior success serves the stale snapshot 
   await new Promise((resolve) => setTimeout(resolve, 20))
   rateLimited = true
   const second = await tracker.snapshotFor('claude', 'a1')
-  assert.deepEqual(
-    second,
-    { ...first, stale: true },
-    'cached readings preserve their original observation time and expose failure',
-  )
+  const { refreshFailed, retryAt, ...snapshot } = second
+  assert.deepEqual(snapshot, { ...first, stale: true })
+  assert.equal(refreshFailed, true)
+  assert.equal(typeof retryAt, 'number')
   assert.equal(calls.count, 2)
 
   // Still cooling down: repeat calls (forced or not) keep serving the
@@ -233,25 +232,25 @@ test('snapshotFor: the stale snapshot is carried across consecutive failure cool
   answer = 'rate-limited'
 
   // First failure: the snapshot on record is carried onto the failure entry.
-  assert.deepEqual(await tracker.snapshotFor('claude', 'a1'), {
-    ...original,
-    stale: true,
-  })
+  const firstFailure = await tracker.snapshotFor('claude', 'a1')
+  assert.equal(firstFailure.stale, true)
+  assert.equal(firstFailure.refreshFailed, true)
+  assert.equal(typeof firstFailure.retryAt, 'number')
+  assert.deepEqual(firstFailure.windows, original.windows)
   assert.equal(calls.count, 2)
 
   // The cooldown expires and the retry fails AGAIN. The entry being replaced
   // is now a failure entry, not a snapshot — its carried snapshot must be
   // carried forward once more rather than dropped.
   await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.deepEqual(
-    await tracker.snapshotFor('claude', 'a1'),
-    { ...original, stale: true },
-    'a second consecutive failure must not lose the stale snapshot',
-  )
+  const secondFailure = await tracker.snapshotFor('claude', 'a1')
+  assert.equal(secondFailure.stale, true)
+  assert.equal(secondFailure.refreshFailed, true)
+  assert.deepEqual(secondFailure.windows, original.windows)
   assert.equal(calls.count, 3, 'the expired cooldown allowed one retry')
   assert.deepEqual(
     await tracker.snapshotFor('claude', 'a1'),
-    { ...original, stale: true },
+    secondFailure,
     'and the new cooldown keeps serving it',
   )
   assert.equal(calls.count, 3)
@@ -591,4 +590,106 @@ test('quotaFor: an inference-expired lookup cannot provide fresh reconciliation 
   release()
   const expired = await pending
   assert.equal(expired.freshEvidence, undefined)
+})
+
+test('snapshotFor: badge force pacing is per account and leaves Settings force independent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  let callsA = 0
+  let callsB = 0
+  let percent = 10
+  const tracker = new PoolUsageTracker((provider, account) => {
+    if (provider !== 'claude') return undefined
+    if (account === 'a')
+      return async () => {
+        callsA += 1
+        return {
+          supported: true,
+          windows: [{ kind: 'session', usedPercent: percent }],
+        }
+      }
+    if (account === 'b')
+      return async () => {
+        callsB += 1
+        return { supported: true, windows: [] }
+      }
+    return undefined
+  })
+  await tracker.snapshotFor('claude', 'a')
+  assert.equal(callsA, 1)
+  percent = 20
+  await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 })
+  assert.equal(callsA, 2)
+  percent = 30
+  await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 })
+  assert.equal(callsA, 2, 'the second badge click reads the fresh cache')
+  await tracker.snapshotFor('claude', 'b', true, { minForceIntervalMs: 60_000 })
+  assert.equal(callsB, 1, 'another account has an independent floor')
+  await tracker.snapshotFor('claude', 'a', true)
+  assert.equal(callsA, 3, 'Settings force is not rate limited by the badge')
+  t.mock.timers.tick(60_000)
+  await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 })
+  assert.equal(callsA, 4, 'the next interval permits a fresh badge check')
+})
+
+test('snapshotFor: concurrent limited forced reads join one in-flight fetch', async () => {
+  let calls = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tracker = new PoolUsageTracker(() => async () => {
+    calls += 1
+    await pending
+    return { supported: true, windows: [] }
+  })
+  const first = tracker.snapshotFor('claude', 'a', true, {
+    minForceIntervalMs: 60_000,
+  })
+  const second = tracker.snapshotFor('claude', 'a', true, {
+    minForceIntervalMs: 60_000,
+  })
+  assert.equal(calls, 1)
+  release()
+  await Promise.all([first, second])
+})
+
+test('snapshotFor: fulfilled failure fallbacks carry refreshFailed and retryAt through cooldown', async () => {
+  let fail = false
+  let calls = 0
+  const tracker = new PoolUsageTracker(() => async () => {
+    calls += 1
+    if (fail)
+      throw new OAuthEndpointError('usage HTTP 429', 429, undefined, 60_000)
+    return {
+      supported: true,
+      windows: [{ kind: 'session', usedPercent: 13 }],
+    }
+  })
+  await tracker.snapshotFor('claude', 'a')
+  fail = true
+  const fallback = await tracker.snapshotFor('claude', 'a', true, {
+    minForceIntervalMs: 60_000,
+  })
+  assert.equal(fallback.stale, true)
+  assert.equal(fallback.refreshFailed, true)
+  assert.ok((fallback.retryAt ?? 0) > Date.now())
+  const cooling = await tracker.snapshotFor('claude', 'a', true, {
+    minForceIntervalMs: 60_000,
+  })
+  assert.equal(cooling.refreshFailed, true)
+  assert.equal(calls, 2)
+})
+
+test('snapshotFor: a missing login releases the next limited forced slot', async () => {
+  let calls = 0
+  const tracker = new PoolUsageTracker(() => async () => {
+    calls += 1
+    if (calls === 1) throw new LlmError('logged out', 'MISSING_CREDENTIAL')
+    return { supported: true, windows: [] }
+  })
+  await assert.rejects(
+    tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 }),
+  )
+  await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 })
+  assert.equal(calls, 2)
 })

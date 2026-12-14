@@ -256,6 +256,22 @@ export const en = {
   usageBadgeModelCount: '{count} model quotas',
   usageBadgeModelUnavailable: 'Current model quota unavailable',
   usageBadgeMoreWindows: 'More quota windows ({count})',
+  usageBadgeRefreshing: 'Refreshing…',
+  usageBadgeRefreshFailed:
+    'Refresh failed: {message}. Showing the last known values.',
+  usageBadgeLatestQuotaUnavailable: 'Latest quota unavailable',
+  usageBadgeStyle: 'Status-bar style',
+  usageBadgeStyleText: 'Text percentages (default)',
+  usageBadgeStyleCompact: 'Compact quota bars',
+  usageBadgeStyleHint:
+    'Compact bars show only the default account’s verified shared 5-hour and 7-day windows. Other windows use the existing text display. Click for every account and model-specific quota.',
+  quotaDefaultAccount: 'default account',
+  budgetTargetTitle: 'Linear spending target',
+  budgetTargetValue: 'linear target {percent}%',
+  budgetTargetOn: 'Show target marker',
+  budgetTargetOff: 'Hide target marker',
+  budgetTargetHint:
+    'A display-only estimate from the disclosed window start or verified fixed duration and next reset. It is hidden when usage is stale or a refresh fails. It never changes routing or quota enforcement.',
   usageBadgeAllCodexExhausted:
     'All displayed Codex accounts report exhausted subscription quota. New requests stop before spending paid credits. After an external reset, use Settings > Subscriptions > Refresh to re-check usage.',
   speed: 'Speed',
@@ -562,6 +578,21 @@ export const zh = {
   usageBadgeModelCount: '{count} 个模型配额',
   usageBadgeModelUnavailable: '当前模型暂无配额数据',
   usageBadgeMoreWindows: '更多配额窗口（{count}）',
+  usageBadgeRefreshing: '正在刷新…',
+  usageBadgeRefreshFailed: '刷新失败：{message}。显示上次获取的数值。',
+  usageBadgeLatestQuotaUnavailable: '最新额度暂不可用',
+  usageBadgeStyle: '状态栏显示样式',
+  usageBadgeStyleText: '文字百分比（默认）',
+  usageBadgeStyleCompact: '紧凑双进度条',
+  usageBadgeStyleHint:
+    '双进度条只显示默认账号有明确周期证据的 5 小时／7 天共享额度，其他窗口保留文字显示。点击可查看所有账号和按模型区分的额度。',
+  quotaDefaultAccount: '默认账号',
+  budgetTargetTitle: '预算目标线',
+  budgetTargetValue: '预算目标 {percent}%',
+  budgetTargetOn: '显示目标线',
+  budgetTargetOff: '隐藏目标线',
+  budgetTargetHint:
+    '仅根据已披露的开始时间或经验证的固定周期与下次重置时间估算。额度数据过期或刷新失败时隐藏，不影响路由与额度限制。',
   usageBadgeAllCodexExhausted:
     '当前显示的所有 Codex 账号都报告订阅额度已耗尽。新请求会在消耗付费额度前停止；外部额度重置后，请使用“设置 > 订阅 > 刷新”重新检查用量。',
   speed: '速度',

@@ -221,6 +221,8 @@ export interface AuthController {
    * @param signal - caller cancellation from the RPC transport.
    * @param force - bypass a fresh cached snapshot for an honest re-check
    *   (the manual Refresh button); a live failure cooldown still applies.
+   * @param resetPoolHealth - clear inference cooldowns on force; badge quota
+   *   refreshes pass false, while existing Settings callers default to true.
    * @returns `{ supported: false }` when the provider has no usage endpoint.
    * @throws when logged out or the usage lookup fails.
    */
@@ -229,6 +231,7 @@ export interface AuthController {
     account: string,
     signal: AbortSignal,
     force?: boolean,
+    resetPoolHealth?: boolean,
   ): Promise<ProviderUsage>
   /**
    * Read one image attachment's bytes for inline display.
@@ -624,6 +627,18 @@ function readForce(payload: unknown): boolean {
   return force
 }
 
+/** Opt out of the legacy forced-refresh inference health reset. */
+function readResetPoolHealth(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) return true
+  const value = (payload as Record<string, unknown>).resetPoolHealth
+  if (value === undefined) return true
+  if (typeof value !== 'boolean')
+    throw new BadRequest(
+      'payload.resetPoolHealth must be a boolean when present',
+    )
+  return value
+}
+
 /** Validate the session id both speed endpoints carry. */
 function readSessionId(payload: unknown): string {
   if (typeof payload !== 'object' || payload === null)
@@ -727,6 +742,7 @@ async function dispatch(
           readString(payload, 'account'),
           signal,
           readForce(payload),
+          readResetPoolHealth(payload),
         ),
       )
     }

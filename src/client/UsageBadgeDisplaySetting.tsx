@@ -3,7 +3,11 @@ import type { CSSProperties } from 'react'
 import type { SubscriptionsKey } from './locales.js'
 import {
   setUsageBadgeMode,
+  setBudgetTargetLine,
+  setUsageBadgeStyle,
+  useBudgetTargetLine,
   useUsageBadgeMode,
+  useUsageBadgeStyle,
   setQuotaDisplayMode,
   useQuotaDisplayMode,
 } from './usage-badge-preferences.js'
@@ -22,6 +26,8 @@ type Translate = (
 export function UsageBadgeDisplaySetting({ t }: { t: Translate }) {
   const mode = useUsageBadgeMode()
   const quotaMode = useQuotaDisplayMode()
+  const styleMode = useUsageBadgeStyle()
+  const budgetTarget = useBudgetTargetLine()
   const preset = useUsageColorPreset()
   const [failed, setFailed] = useState(false)
   return (
@@ -55,6 +61,66 @@ export function UsageBadgeDisplaySetting({ t }: { t: Translate }) {
         </select>
       </label>
       <p style={styles.hint}>{t('usageBadgeDisplayHint')}</p>
+      <label style={styles.field}>
+        <span>{t('usageBadgeStyle')}</span>
+        <select
+          style={styles.select}
+          aria-label={t('usageBadgeStyle')}
+          value={styleMode}
+          onChange={(event) => {
+            const value = event.currentTarget.value
+            if (value !== 'text' && value !== 'compact') return
+            try {
+              setUsageBadgeStyle(value)
+              setFailed(false)
+            } catch (error) {
+              if (
+                !(error instanceof DOMException) ||
+                !['SecurityError', 'QuotaExceededError'].includes(error.name)
+              )
+                throw error
+              setFailed(true)
+            }
+          }}
+        >
+          <option value="text">{t('usageBadgeStyleText')}</option>
+          <option value="compact">{t('usageBadgeStyleCompact')}</option>
+        </select>
+      </label>
+      <p style={styles.hint}>{t('usageBadgeStyleHint')}</p>
+      {styleMode === 'compact' && (
+        <>
+          <label style={styles.field}>
+            <span>{t('budgetTargetTitle')}</span>
+            <select
+              style={styles.select}
+              aria-label={t('budgetTargetTitle')}
+              value={budgetTarget ? 'on' : 'off'}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                if (value !== 'on' && value !== 'off') return
+                try {
+                  setBudgetTargetLine(value === 'on')
+                  setFailed(false)
+                } catch (error) {
+                  if (
+                    !(error instanceof DOMException) ||
+                    !['SecurityError', 'QuotaExceededError'].includes(
+                      error.name,
+                    )
+                  )
+                    throw error
+                  setFailed(true)
+                }
+              }}
+            >
+              <option value="on">{t('budgetTargetOn')}</option>
+              <option value="off">{t('budgetTargetOff')}</option>
+            </select>
+          </label>
+          <p style={styles.hint}>{t('budgetTargetHint')}</p>
+        </>
+      )}
       <label style={styles.field}>
         <span>{t('quotaDisplay')}</span>
         <select

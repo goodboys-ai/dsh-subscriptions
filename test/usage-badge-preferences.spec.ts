@@ -9,6 +9,12 @@ import {
   readQuotaDisplayMode,
   setQuotaDisplayMode,
   subscribeQuotaDisplayMode,
+  readUsageBadgeStyle,
+  setUsageBadgeStyle,
+  subscribeUsageBadgeStyle,
+  readBudgetTargetLine,
+  setBudgetTargetLine,
+  subscribeBudgetTargetLine,
 } from '../src/client/usage-badge-preferences.js'
 import { UsageBadgeDisplaySetting } from '../src/client/UsageBadgeDisplaySetting.js'
 import { en, zh } from '../src/client/locales.js'
@@ -47,6 +53,8 @@ function withBrowser(run: (browser: Browser) => void): void {
 
 test('display preference defaults safely without a browser and renders bilingual settings', () => {
   assert.equal(readUsageBadgeMode(), 'recent')
+  assert.equal(readUsageBadgeStyle(), 'text')
+  assert.equal(readBudgetTargetLine(), true)
   for (const dictionary of [en, zh]) {
     const html = renderToStaticMarkup(
       createElement(UsageBadgeDisplaySetting, { t: (key) => dictionary[key] }),
@@ -58,13 +66,47 @@ test('display preference defaults safely without a browser and renders bilingual
     assert.ok(html.includes(dictionary.quotaDisplay))
     assert.ok(html.includes(dictionary.quotaUsed))
     assert.ok(html.includes(dictionary.quotaRemaining))
-    assert.equal((html.match(/<option /g) ?? []).length, 8)
-    assert.equal((html.match(/<select /g) ?? []).length, 3)
+    assert.ok(html.includes(dictionary.usageBadgeStyle))
+    assert.ok(html.includes(dictionary.usageBadgeStyleText))
+    assert.ok(html.includes(dictionary.usageBadgeStyleCompact))
+    assert.equal((html.match(/<option /g) ?? []).length, 10)
+    assert.equal((html.match(/<select /g) ?? []).length, 4)
     assert.ok(html.includes(dictionary.usageColorLabel))
     assert.ok(html.includes(dictionary.usageColorStandard))
     assert.ok(html.includes('<label'))
   }
 })
+
+test('compact style and target persist independently and synchronize across tabs', () =>
+  withBrowser((browser) => {
+    let styleUpdates = 0
+    let targetUpdates = 0
+    const stopStyle = subscribeUsageBadgeStyle(() => styleUpdates++)
+    const stopTarget = subscribeBudgetTargetLine(() => targetUpdates++)
+    setUsageBadgeStyle('compact')
+    setBudgetTargetLine(false)
+    assert.equal(readUsageBadgeStyle(), 'compact')
+    assert.equal(readBudgetTargetLine(), false)
+    assert.equal(readUsageBadgeMode(), 'recent')
+    assert.equal(readQuotaDisplayMode(), 'used')
+    const storage = new Event('storage')
+    Object.defineProperty(storage, 'key', {
+      value: 'dsh.subscriptions.usageBadgeStyle',
+    })
+    browser.dispatchEvent(storage)
+    assert.equal(styleUpdates, 2)
+    assert.equal(targetUpdates, 1)
+    assert.throws(
+      () => Reflect.apply(setUsageBadgeStyle, undefined, ['bars']),
+      TypeError,
+    )
+    assert.throws(
+      () => Reflect.apply(setBudgetTargetLine, undefined, ['off']),
+      TypeError,
+    )
+    stopStyle()
+    stopTarget()
+  }))
 
 test('color presets validate, persist and synchronize across tabs', () =>
   withBrowser((browser) => {

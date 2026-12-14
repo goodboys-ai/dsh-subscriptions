@@ -50,6 +50,12 @@ export interface QuotaLookupOptions {
   minFetchedAt?: number
 }
 
+/** Cache-bypass pacing for display callers such as the status-bar badge. */
+export interface UsageSnapshotOptions {
+  /** Minimum interval between forced refreshes for one account. */
+  minForceIntervalMs?: number
+}
+
 /** A successful snapshot, cached until `ttlMs` (or the entry's own `cooldownMs`) elapses. */
 interface SnapshotEntry {
   snapshot: ProviderUsage
@@ -97,6 +103,8 @@ export class PoolUsageTracker {
   private readonly entries = new Map<string, CacheEntry>()
   private readonly inflight = new Map<string, Promise<ProviderUsage>>()
   private readonly expiredFetches = new WeakSet<Promise<ProviderUsage>>()
+  /** Last start of a rate-limited forced display refresh, per account. */
+  private readonly lastLimitedForceAt = new Map<string, number>()
   /** Bumped by {@link invalidate} so a fetch started before it cannot repopulate the cache. */
   private readonly generation = new Map<string, number>()
   /** Monotonic per-key write order: only the newest settled fetch may cache. */
@@ -205,27 +213,43 @@ export class PoolUsageTracker {
     provider: ProviderId,
     account: string,
     force = false,
+    options?: UsageSnapshotOptions,
   ): Promise<ProviderUsage> {
     const fetcher = this.fetcherFor(provider, account)
     if (fetcher === undefined) return { supported: false }
     const key = `${provider}/${account}`
+    const now = Date.now()
     const entry = this.entries.get(key)
+    const interval = force ? options?.minForceIntervalMs : undefined
+    const last = this.lastLimitedForceAt.get(key)
+    const limited =
+      interval !== undefined && last !== undefined && now - last < interval
     if (
       entry !== undefined &&
-      Date.now() - entry.at < (entry.cooldownMs ?? this.ttlMs)
+      now - entry.at < (entry.cooldownMs ?? this.ttlMs)
     ) {
       if (entry.snapshot !== undefined) {
-        if (!force) return entry.snapshot
+        // An expired snapshot always falls through. Within a live cooldown a
+        // limited caller may still join another tab's in-flight refresh.
+        if (!force || (limited && !this.inflight.has(key)))
+          return entry.snapshot
       } else if (entry.lastSnapshot !== undefined) {
         // A stale-but-real snapshot beats surfacing the cooldown error to
         // every display surface — this is what was previously showing, so
         // keep showing it (even through a forced refresh: retrying past the
         // cooldown is exactly the retry storm `cooldownMs` exists to avoid).
-        return { ...entry.lastSnapshot, stale: true }
+        return {
+          ...entry.lastSnapshot,
+          stale: true,
+          refreshFailed: true,
+          retryAt: entry.at + entry.cooldownMs,
+        }
       } else {
         throw entry.error
       }
     }
+    if (interval !== undefined && !limited)
+      this.lastLimitedForceAt.set(key, now)
     try {
       return await this.refresh(key, fetcher)
     } catch (error: unknown) {
@@ -234,7 +258,12 @@ export class PoolUsageTracker {
       // snapshot was on record before it ran onto the new failure entry.
       const failed = this.entries.get(key)
       if (failed?.snapshot === undefined && failed?.lastSnapshot !== undefined)
-        return { ...failed.lastSnapshot, stale: true }
+        return {
+          ...failed.lastSnapshot,
+          stale: true,
+          refreshFailed: true,
+          retryAt: failed.at + failed.cooldownMs,
+        }
       throw error
     }
   }
@@ -251,13 +280,18 @@ export class PoolUsageTracker {
     const drop = (key: string): void => {
       this.entries.delete(key)
       this.inflight.delete(key)
+      this.lastLimitedForceAt.delete(key)
       this.generation.set(key, (this.generation.get(key) ?? 0) + 1)
     }
     if (account !== undefined) {
       drop(`${provider}/${account}`)
       return
     }
-    for (const key of [...this.entries.keys(), ...this.inflight.keys()]) {
+    for (const key of [
+      ...this.entries.keys(),
+      ...this.inflight.keys(),
+      ...this.lastLimitedForceAt.keys(),
+    ]) {
       if (key.startsWith(`${provider}/`)) drop(key)
     }
   }
@@ -311,6 +345,8 @@ export class PoolUsageTracker {
             return snapshot
           },
           (error: unknown) => {
+            if (isMissingOrInvalidCredential(error))
+              this.lastLimitedForceAt.delete(key)
             if (
               !isMissingOrInvalidCredential(error) &&
               (this.generation.get(key) ?? 0) === generation &&

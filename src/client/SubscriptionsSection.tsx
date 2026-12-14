@@ -46,6 +46,7 @@ import type { SubscriptionsKey } from './locales.js'
 
 import {
   callSubscriptionsAuth,
+  messageOf,
   SubscriptionsAuthError,
 } from './subscriptions-rpc.js'
 export { callSubscriptionsAuth } from './subscriptions-rpc.js'
@@ -129,6 +130,8 @@ export interface UsageCredit {
 export interface ProviderUsage {
   observedAt?: number
   stale?: boolean
+  refreshFailed?: boolean
+  retryAt?: number
   supported: boolean
   windows?: UsageWindow[]
   credits?: UsageCredit[]
@@ -187,11 +190,6 @@ const PROVIDERS: readonly { id: SubscriptionProvider; name: string }[] = [
   { id: 'copilot', name: 'GitHub Copilot' },
   { id: 'antigravity', name: 'Google Antigravity' },
 ]
-
-/** Human text of an action failure, SubscriptionsAuthError or not. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** Copy a keyed map without the entries whose key is not in `live`. */
 function dropStale<T>(
@@ -634,7 +632,6 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
             ...prev,
             [key]: usage.observedAt ?? Date.now(),
           }))
-          window.dispatchEvent(new Event(USAGE_BADGE_REFRESH_EVENT))
           setUsageErrors((prev) => {
             const next = { ...prev }
             delete next[key]

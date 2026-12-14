@@ -14,6 +14,8 @@ import { UsageBadgeDisplaySetting } from '../src/client/UsageBadgeDisplaySetting
 // Render plugin rows only; the host positioning hooks and icon require a browser.
 const primitives = `data:text/javascript,${encodeURIComponent(`
   export const IconDataOutlineRegular = () => null
+  export const IconLoadingOutlineRegular = () => null
+  export const IconWarningOutlineRegular = () => null
   export const useAnchoredPosition = () => ({})
   export const useDismissOnOutsidePointer = () => {}
 `)}`

@@ -142,6 +142,7 @@ import { buildAccountPools, poolKey } from './providers/pool-family.js'
 import type { PoolDefinition, PoolMemberRef } from './providers/pool-family.js'
 import { PoolHealthRegistry } from './providers/pool-health.js'
 import { PoolUsageTracker } from './providers/pool-usage.js'
+import { BADGE_FORCE_MIN_INTERVAL_MS } from './usage/refresh-policy.js'
 import {
   CodexAdapter,
   codexFlow,
@@ -665,7 +666,7 @@ export class SubscriptionsAuthController implements AuthController {
     > = {},
     private readonly resetRedemption?: ResetRedemption,
     /**
-     * Runs on a manual (forced) usage refresh of one account. The plugin
+     * Runs on a forced refresh unless resetPoolHealth is false. The plugin
      * clears that account's pool cooldowns here: the Settings "Refresh"
      * button is the user's "retry now" — a stale cooldown left by a transient
      * failure must not outlive an explicit re-check.
@@ -704,12 +705,20 @@ export class SubscriptionsAuthController implements AuthController {
     account: string,
     signal: AbortSignal,
     force = false,
+    resetPoolHealth = true,
   ): Promise<ProviderUsage> {
-    if (force) this.onUsageForced?.(provider, account)
+    if (force && resetPoolHealth) this.onUsageForced?.(provider, account)
     const fetcher = this.usageFetchers[provider]
     if (fetcher === undefined) return Promise.resolve({ supported: false })
     if (this.poolUsage === undefined) return fetcher(account, signal)
-    return this.poolUsage.snapshotFor(provider, account, force)
+    return this.poolUsage.snapshotFor(
+      provider,
+      account,
+      force,
+      force && !resetPoolHealth
+        ? { minForceIntervalMs: BADGE_FORCE_MIN_INTERVAL_MS }
+        : undefined,
+    )
   }
 
   async readImage(
@@ -1529,6 +1538,14 @@ export function apply(ctx: Context, config: Config): void {
   const poolConfig = config.pool
   const autoAccounts =
     poolConfig?.autoAccounts ?? poolConfig?.autoFamilies ?? true
+  // Settings and badges share usage caching even when account-pool routing is
+  // disabled. The pool branch below retains its specialized tracker/fetchers.
+  poolUsage = new PoolUsageTracker((provider, account) => {
+    const fetcher = usageFetchers[provider]
+    return fetcher === undefined
+      ? undefined
+      : () => fetcher(account, AbortSignal.timeout(POOL_USAGE_TIMEOUT_MS))
+  })
   if (poolConfig?.enabled !== false && adapters.size >= 1) {
     // Every poll gets a hard timeout: a cold usage cache AWAITS the first
     // fetch during member selection, and a hanging usage endpoint must
