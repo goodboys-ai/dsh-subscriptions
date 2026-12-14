@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.1 — 2026-12-14
+
+- **DSH 0.3.0-rc.2 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.1`, and `0.3.0-rc.2`; `0.3.0-rc.1` stays as the newest minor line's transition entry. Peers remain `>=0.1.7-rc.2 <0.4.0-0`, with no dependency floor changes. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.
+
 ## v0.6.0 — 2026-12-13
 
 - **Claude Fast mode.** Opus 5.5, Fable 5.2, Mythos 5.2, Opus 5, and dated snapshots offer the Speed toggle and `/fast`. Fast requests use `speed: "fast"` and the required beta, while auxiliary purposes stay standard. Refusals fall back once to standard with account/model cooldowns; bounded private response classification preserves redacted errors and account-suspension priority. Claude subagents default to Standard, independently of Codex defaults.
