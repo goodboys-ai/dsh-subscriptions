@@ -509,6 +509,17 @@ test('fetchGrokUsage never invents 0% when currentPeriod has no creditUsagePerce
   assert.deepEqual(usage.windows, [])
 })
 
+test('fetchGrokUsage never invents 0% for a legacy limit without used', async () => {
+  const { fetchFn } = fakeFetch({
+    config: {
+      monthlyLimit: { val: 50 },
+      billingPeriodEnd: '2026-09-10T12:00:00Z',
+    },
+  })
+  const usage = await fetchGrokUsage(grokSession, fetchFn)
+  assert.deepEqual(usage.windows, [])
+})
+
 /** Mount the plugin with fake llm/connection; return the RPC handler. */
 async function mount(): Promise<FakeConnectionHandler> {
   const ctx = new Context()

@@ -205,12 +205,37 @@ export class PoolUsageTracker {
       )
     } catch (error: unknown) {
       const failed = this.entries.get(key)
+      if ((this.generation.get(key) ?? 0) !== generation) {
+        if (failed?.snapshot !== undefined) {
+          const currentFresh =
+            Number.isFinite(failed.at) && failed.at >= minFetchedAt
+          return this.score(member, failed, normalized, currentFresh)
+        }
+        if (failed?.error !== undefined)
+          return this.degraded(member, failed.error, failed.lastSnapshot)
+        return { available: false, exhausted: true, urgency: 0, fetchedAt: 0 }
+      }
       return this.degraded(
         member,
         error,
         failed?.snapshot ?? failed?.lastSnapshot,
       )
     }
+  }
+
+  /** Synchronous current-cache exhaustion check, safe immediately before dispatch. */
+  isKnownExhausted(member: ConcretePoolMember, normalized = false): boolean {
+    const entry = this.entries.get(`${member.provider}/${member.account}`)
+    if (entry === undefined) return false
+    if (entry.snapshot !== undefined)
+      return this.score(member, entry, normalized).exhausted
+    if (entry.lastSnapshot !== undefined)
+      return this.score(
+        member,
+        { snapshot: entry.lastSnapshot, at: entry.at },
+        normalized,
+      ).exhausted
+    return false
   }
 
   /** Require the next inference reconciliation to revalidate, without discarding display data. */

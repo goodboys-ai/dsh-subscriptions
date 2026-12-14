@@ -350,6 +350,10 @@ export class PoolAdapter extends LlmAdapter {
       ) {
         continue
       }
+      if (this.options.usage.isKnownExhausted(member, normalized)) {
+        exhaustedAccounts.add(accountKey(member.provider, member.account))
+        continue
+      }
       const iterator = streamAccountWithReplay(
         adapter,
         { ...options, provider: member.provider },

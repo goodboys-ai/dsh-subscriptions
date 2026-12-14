@@ -36,7 +36,12 @@ import { useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitive
 import { useSubscriptionAnchoredPosition } from './useSubscriptionAnchoredPosition.js'
 import { callSubscriptionsAuth } from './SubscriptionsSection.js'
 import { messageOf } from './subscriptions-rpc.js'
-import { failUsage, readUsageCache, subscribeUsage } from './usage-cache.js'
+import {
+  failUsage,
+  readUsageCache,
+  readUsageCacheVersion,
+  subscribeUsage,
+} from './usage-cache.js'
 import {
   emptyUsageRefreshErrors,
   recordAccountRefreshResults,
@@ -913,6 +918,7 @@ export function SubscriptionUsageBadge({
   const lastRoundRef = useRef<
     Extract<BadgeRoundOutcome, { kind: 'completed' }> | undefined
   >(undefined)
+  const failureVersionsRef = useRef(new Map<string, number>())
   const errorStateRef = useRef<UsageRefreshErrorState>(
     emptyUsageRefreshErrors(),
   )
@@ -1004,6 +1010,8 @@ export function SubscriptionUsageBadge({
           })
         }
         errorStateRef.current = recordStatusRefreshError(outcome.error)
+        for (const key of lastKnownRef.current.keys())
+          failureVersionsRef.current.set(key, readUsageCacheVersion(rpc!, key))
         setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
         setDisplays((previous) =>
           previous.map((display) => ({
@@ -1052,6 +1060,9 @@ export function SubscriptionUsageBadge({
         usageKeyOf(provider, account),
       )
       errorStateRef.current = recordAccountRefreshResults(keys, results)
+      failureVersionsRef.current.clear()
+      for (const key of errorStateRef.current.accountErrors.keys())
+        failureVersionsRef.current.set(key, readUsageCacheVersion(rpc!, key))
       if (outcome.statusError !== undefined)
         errorStateRef.current.statusError = outcome.statusError
       setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
@@ -1068,6 +1079,7 @@ export function SubscriptionUsageBadge({
     observationsRef.current.clear()
     plansRef.current.clear()
     errorStateRef.current = emptyUsageRefreshErrors()
+    failureVersionsRef.current.clear()
     cacheSyncRequested.current = false
     setRefreshFailure(undefined)
     setDisplays([])
@@ -1082,20 +1094,27 @@ export function SubscriptionUsageBadge({
     }
     const snapshot = lastRoundRef.current
     if (snapshot === undefined) return
-    const failedKeys =
-      errorStateRef.current.statusError === undefined
-        ? new Set(errorStateRef.current.accountErrors.keys())
-        : new Set(
-            snapshot.roster.map(({ provider, account }) =>
-              usageKeyOf(provider, account),
-            ),
-          )
     for (const { provider, account } of snapshot.roster) {
       const key = usageKeyOf(provider, account)
-      if (failedKeys.has(key)) continue
       const cached = readUsageCache(rpc, key)
+      const failure = errorStateRef.current.accountErrors.get(key)
+      if (failure !== undefined) {
+        const version = readUsageCacheVersion(rpc, key)
+        const failedAt = failureVersionsRef.current.get(key) ?? version
+        if (
+          cached === undefined ||
+          version <= failedAt ||
+          cached.refreshFailed === true
+        )
+          continue
+        errorStateRef.current.accountErrors.delete(key)
+        failureVersionsRef.current.delete(key)
+      } else if (errorStateRef.current.statusError !== undefined) {
+        continue
+      }
       if (cached !== undefined) applyUsage(provider, account, cached)
     }
+    setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
     updateDisplays(snapshot)
   }, [applyUsage, rpc, updateDisplays])
 

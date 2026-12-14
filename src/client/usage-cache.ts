@@ -4,6 +4,7 @@ import type { ProviderUsage } from '../providers/common.js'
 type Rpc = ConnectionHandle['rpc']
 type Store = {
   values: Map<string, ProviderUsage>
+  versions: Map<string, number>
   listeners: Set<() => void>
 }
 
@@ -13,7 +14,11 @@ const stores = new WeakMap<Rpc, Store>()
 function storeFor(rpc: Rpc): Store {
   let store = stores.get(rpc)
   if (store === undefined) {
-    store = { values: new Map(), listeners: new Set() }
+    store = {
+      values: new Map(),
+      versions: new Map(),
+      listeners: new Set(),
+    }
     stores.set(rpc, store)
   }
   return store
@@ -26,6 +31,11 @@ export function readUsageCache(
   return storeFor(rpc).values.get(key)
 }
 
+/** Monotonic per-key write counter; a newer success can clear an older failure. */
+export function readUsageCacheVersion(rpc: Rpc, key: string): number {
+  return storeFor(rpc).versions.get(key) ?? 0
+}
+
 export function subscribeUsage(rpc: Rpc, notify: () => void): () => void {
   const store = storeFor(rpc)
   store.listeners.add(notify)
@@ -34,7 +44,10 @@ export function subscribeUsage(rpc: Rpc, notify: () => void): () => void {
 
 function update(rpc: Rpc, entries: readonly [string, ProviderUsage][]): void {
   const store = storeFor(rpc)
-  for (const [key, usage] of entries) store.values.set(key, usage)
+  for (const [key, usage] of entries) {
+    store.values.set(key, usage)
+    store.versions.set(key, (store.versions.get(key) ?? 0) + 1)
+  }
   for (const listener of [...store.listeners]) listener()
 }
 

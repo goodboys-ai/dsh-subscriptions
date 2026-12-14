@@ -462,9 +462,11 @@ export async function fetchGrokUsage(
     })
   } else if (
     typeof config.monthlyLimit?.val === 'number' &&
-    config.monthlyLimit.val > 0
+    config.monthlyLimit.val > 0 &&
+    typeof config.used?.val === 'number' &&
+    Number.isFinite(config.used.val)
   ) {
-    const used = typeof config.used?.val === 'number' ? config.used.val : 0
+    const used = config.used.val
     const resetsAt = grokResetsAt(config.billingPeriodEnd)
     windows.push({
       kind: 'other',
