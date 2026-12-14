@@ -425,8 +425,11 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const t = props.t ?? fallbackTranslate
   const quotaMode = useQuotaDisplayMode()
   const quotaNow = useQuotaClock()
+  const operationEpochRef = useRef(0)
+  const previousRpcRef = useRef(rpc)
+  const rpcChanged = previousRpcRef.current !== rpc
   const [statuses, setStatuses] = useState(pendingStatuses)
-  const statusPending = statuses === pendingStatuses
+  const statusPending = statuses === pendingStatuses || rpcChanged
   const preview = useMemo(() => {
     if (rpc === undefined) return {}
     const existing = statusPreviews.get(rpc) ?? {}
@@ -434,7 +437,9 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     return existing
   }, [rpc])
   const displayedStatuses = statusPending
-    ? (preview.providers ?? statuses)
+    ? rpcChanged
+      ? {}
+      : (preview.providers ?? statuses)
     : statuses
   const [errors, setErrors] = useState<
     Partial<Record<SubscriptionProvider, string>>
@@ -495,6 +500,46 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     id: SubscriptionProvider
     name: string
   }>()
+  const invalidateTransient = useCallback((connectionChange: boolean) => {
+    operationEpochRef.current += 1
+    setStatuses(pendingStatuses)
+    setResetConfirmation(undefined)
+    setResetAcknowledged(false)
+    setResetBusy(false)
+    setResetAccount(undefined)
+    setResetMessage('')
+    resetInflight.current = false
+    setManagedProvider(undefined)
+    setUsages({})
+    setObservedAt({})
+    setUsageErrors({})
+    setUsageLoading({})
+    usageInflightRef.current.clear()
+    usageRosterSignatureRef.current = undefined
+    if (connectionChange) {
+      setManualDrafts({
+        codex: '',
+        claude: '',
+        grok: '',
+        copilot: '',
+        antigravity: '',
+      })
+      setDeviceCodes({})
+      setCopiedCode(undefined)
+      setErrors({})
+    }
+  }, [])
+
+  useEffect(() => {
+    if (previousRpcRef.current === rpc) return
+    const previous = previousRpcRef.current
+    previousRpcRef.current = rpc
+    if (previous !== undefined) statusPreviews.delete(previous)
+    for (const poller of pollersRef.current.values()) clearInterval(poller)
+    pollersRef.current.clear()
+    invalidateTransient(true)
+  }, [rpc, invalidateTransient])
+
   const setProviderError = useCallback(
     (provider: SubscriptionProvider, message: string | undefined): void => {
       if (!mountedRef.current) return
@@ -519,6 +564,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   /** Refetch every provider's status; stop a provider's poller once its attempt settles. */
   const refresh = useCallback(async (): Promise<void> => {
     if (rpc === undefined) return
+    const epoch = operationEpochRef.current
     let response: StatusResponse
     try {
       response = await callSubscriptionsAuth<StatusResponse>(rpc, 'status', {})
@@ -527,12 +573,14 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       // the action paths report their own errors. But staying silent turns a
       // persistent failure into an endless "Checking…" — show it instead.
       const message = error instanceof Error ? error.message : String(error)
+      if (epoch !== operationEpochRef.current) return
       if (!mountedRef.current) return
       delete preview.providers
-      setStatuses(pendingStatuses)
+      invalidateTransient(false)
       for (const { id } of PROVIDERS) setProviderError(id, message)
       return
     }
+    if (epoch !== operationEpochRef.current) return
     if (!mountedRef.current) return
     preview.providers = response.providers
     setStatuses(response.providers)
@@ -561,7 +609,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         })
       }
     }
-  }, [rpc, preview, stopPolling, setProviderError])
+  }, [rpc, preview, stopPolling, setProviderError, invalidateTransient])
 
   const startPolling = useCallback(
     (provider: SubscriptionProvider): void => {
@@ -607,6 +655,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     ): Promise<void> => {
       if (rpc === undefined) return
       const key = `${provider}:${account}`
+      const epoch = operationEpochRef.current
       const pending = usageInflightRef.current.get(key)
       // A forced read must never be dropped behind a poll that started before the
       // state changed. The refresh after a credit redemption is the only thing
@@ -618,6 +667,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         await pending
       }
       if (rpc === undefined || usageInflightRef.current.has(key)) return
+      if (epoch !== operationEpochRef.current) return
       const read = (async () => {
         setUsageLoading((prev) => ({ ...prev, [key]: true }))
         try {
@@ -626,7 +676,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
             'usage',
             { provider, account, ...(force ? { force: true } : {}) },
           )
-          if (!mountedRef.current) return
+          if (epoch !== operationEpochRef.current || !mountedRef.current) return
           setUsages((prev) => ({ ...prev, [key]: usage }))
           setObservedAt((prev) => ({
             ...prev,
@@ -638,22 +688,26 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
             return next
           })
         } catch (error) {
-          if (mountedRef.current)
+          if (epoch === operationEpochRef.current && mountedRef.current)
             setUsageErrors((prev) => ({ ...prev, [key]: messageOf(error) }))
-        } finally {
-          usageInflightRef.current.delete(key)
-          if (mountedRef.current)
-            setUsageLoading((prev) => ({ ...prev, [key]: false }))
         }
       })()
       usageInflightRef.current.set(key, read)
-      await read
+      try {
+        await read
+      } finally {
+        if (usageInflightRef.current.get(key) === read)
+          usageInflightRef.current.delete(key)
+        if (epoch === operationEpochRef.current && mountedRef.current)
+          setUsageLoading((prev) => ({ ...prev, [key]: false }))
+      }
     },
     [rpc],
   )
 
   async function prepareReset(account: string): Promise<void> {
     if (!rpc || resetInflight.current) return
+    const epoch = operationEpochRef.current
     resetInflight.current = true
     setResetBusy(true)
     setResetAccount(account)
@@ -663,13 +717,16 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       const result = await callSubscriptionsAuth<
         Omit<NonNullable<typeof resetConfirmation>, 'account'>
       >(rpc, 'prepareReset', { account })
+      if (epoch !== operationEpochRef.current) return
       setResetAcknowledged(false)
       setResetConfirmation({ ...result, account })
     } catch (error) {
-      setResetMessage(messageOf(error))
+      if (epoch === operationEpochRef.current) setResetMessage(messageOf(error))
     } finally {
-      resetInflight.current = false
-      setResetBusy(false)
+      if (epoch === operationEpochRef.current) {
+        resetInflight.current = false
+        setResetBusy(false)
+      }
     }
   }
 
@@ -682,6 +739,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     )
       return
     const { account, ticket } = resetConfirmation
+    const epoch = operationEpochRef.current
     resetInflight.current = true
     setResetBusy(true)
     setResetConfirmation(undefined)
@@ -690,13 +748,16 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         ok?: boolean
         outcome?: 'reset' | 'nothing_to_reset'
       }>(rpc, 'consumeReset', { account, ticket })
+      if (epoch !== operationEpochRef.current) return
       setResetMessage(t(resetConsumeMessageKey(result)))
     } catch (error) {
-      setResetMessage(messageOf(error))
+      if (epoch === operationEpochRef.current) setResetMessage(messageOf(error))
     } finally {
-      await loadUsage('codex', account, true)
-      resetInflight.current = false
-      setResetBusy(false)
+      if (epoch === operationEpochRef.current) {
+        await loadUsage('codex', account, true)
+        resetInflight.current = false
+        setResetBusy(false)
+      }
     }
   }
 
