@@ -438,6 +438,7 @@ type BadgeRoundOutcome =
         account: AccountStatus
         usage: ProviderUsage
       }>[]
+      failureVersions: ReadonlyMap<string, number>
     })
   | { kind: 'status-error'; error: unknown }
 
@@ -454,23 +455,29 @@ function sharedBadgeRefresh(
     shared = new SharedUsageRefresh<BadgeRoundOutcome>(async (force) => {
       try {
         const snapshot = await loadBadgeRoster(rpc, force)
+        const failureVersions = new Map<string, number>()
         const results = await Promise.allSettled(
           snapshot.roster.map(async ({ provider, account }) => {
             const key = usageKeyOf(provider, account)
-            const preloaded = snapshot.preloadedUsage.get(key)
-            const usage =
-              preloaded === undefined
-                ? await usageOf(rpc, { provider, account }, force)
-                : (readUsageCache(rpc, key) ?? preloaded)
+            try {
+              const preloaded = snapshot.preloadedUsage.get(key)
+              const usage =
+                preloaded === undefined
+                  ? await usageOf(rpc, { provider, account }, force)
+                  : (readUsageCache(rpc, key) ?? preloaded)
 
-            return {
-              provider,
-              account,
-              usage: readUsageCache(rpc, key) ?? usage,
+              return {
+                provider,
+                account,
+                usage: readUsageCache(rpc, key) ?? usage,
+              }
+            } catch (error) {
+              failureVersions.set(key, readUsageCacheVersion(rpc, key))
+              throw error
             }
           }),
         )
-        return { kind: 'completed', ...snapshot, results }
+        return { kind: 'completed', ...snapshot, results, failureVersions }
       } catch (error) {
         return { kind: 'status-error', error }
       }

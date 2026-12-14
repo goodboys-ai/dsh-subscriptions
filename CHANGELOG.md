@@ -7,7 +7,7 @@
 - **Codex reset credits use the selected card and its plan coverage.** The 5-hour exception requires an exhausted 5-hour window, a selected credit expiring within 72 hours, and Plus/Business coverage; Pro is weekly-only, Go monthly-only, and unknown plans fail closed. The ticket is rechecked against the same credit, expiry, plan, and fresh usage before submission, and `nothing_to_reset` is a non-locking no-op.
 - **Settings reopen cannot act on stale state.** A cold or pending status disables account actions and reads no usage; a failed status drops the preview and clears any acknowledged reset; switching connections discards the old preview, ticket, and late responses.
 - **Usage checks are coordinated and optionally compact.** Opening or closing the pill starts at most one cache-bypassing round per account per minute, shared by sibling views and across tabs, with a spinner, warning, and last-known values on failure. Badge checks no longer clear inference health. An optional compact bar style uses only the explicit default account, verified 5-hour/7-day timing, and hides targets on stale or failed readings.
-- **Upstream review advanced through the 2026-12-14 fixes.** The Usage Dashboard, sidebar preference, Google AI Ultra migration, GLM/Qwen vertical slices, and the optional pool-cooldown switch remain separate pending decisions.
+- **Upstream review advanced to `6e925757` (2026-12-14).** The Usage Dashboard, sidebar preference, Google AI Ultra migration, GLM/Qwen vertical slices, and the optional pool-cooldown switch remain separate pending decisions.
 
 ## v0.6.1 — 2026-12-14
 
@@ -18,7 +18,7 @@
 - **Claude Fast mode.** Opus 5.5, Fable 5.2, Mythos 5.2, Opus 5, and dated snapshots offer the Speed toggle and `/fast`. Fast requests use `speed: "fast"` and the required beta, while auxiliary purposes stay standard. Refusals fall back once to standard with account/model cooldowns; bounded private response classification preserves redacted errors and account-suspension priority. Claude subagents default to Standard, independently of Codex defaults.
 - **Subagent usage headers.** One-shot and continuable subagent sessions can show the usage pill and dialog from the latest completed turn-tail's last aggregated route. Missing or empty attribution hides the header instead of retaining or rotating to another provider; the composer's existing behavior remains intact.
 - **Kimi plan and wallet.** Usage cards and badges can show membership level and Extra Usage balance. Optional profile metadata never hides valid quota or cancels the request silently, numeric strings accept only decimal forms, and reset arithmetic must stay finite and safe.
-- **Upstream review advanced to `6e925757`.** Release-only commits and the sidebar preference are not adopted. Google AI Ultra migration and the GLM/Qwen provider vertical slices remain pending designs; Antigravity and the existing Kimi route stay unchanged.
+- **Upstream review advanced to `f36de34a`.** Release-only commits and the sidebar preference are not adopted. Google AI Ultra migration and the GLM/Qwen provider vertical slices remain pending designs; Antigravity and the existing Kimi route stay unchanged.
 
 ## v0.5.0 — 2026-12-12
 
