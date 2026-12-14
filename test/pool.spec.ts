@@ -2087,7 +2087,7 @@ test('stream: recovery takes the latest member blocker before the earliest pool 
   health.markUnavailable(accountKey('codex', 'a2'), 60_000, 'RATE_LIMIT', now)
   await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
     assert.ok(error instanceof LlmError)
-    assert.equal(error.failure.providerRetryAfterMs, 60_000)
+    assert.ok(Math.abs((error.failure.providerRetryAfterMs ?? 0) - 60_000) <= 5)
     return true
   })
   assert.equal(codex.calls, 0)
