@@ -968,8 +968,8 @@ test('stream: a pre-chunk quota failure cools the whole account and fails over',
     true,
   )
   await usage.quotaFor(member)
-  // select() scores both members, then every attempt rechecks its own quota.
-  assert.equal(usageCalls.length, 3)
+  // Selection and the attempt-level recheck share one fresh snapshot.
+  assert.equal(usageCalls.length, 2)
 })
 
 test('stream: a claude quota failure cools only the failing member', async () => {
@@ -1024,8 +1024,8 @@ test('stream: a transient failure does not invalidate the usage snapshot', async
   assert.equal(usageCalls.length, 1)
   await collect(pool.stream(OPTIONS))
   await usage.quotaFor(member)
-  // select() and the attempt-level recheck both read the still-fresh snapshot.
-  assert.equal(usageCalls.length, 2)
+  // A fresh snapshot is reused by selection and the attempt-level recheck.
+  assert.equal(usageCalls.length, 1)
 })
 
 test('stream: quota_aware selection never re-hits a usage endpoint still cooling down from a 429 (issue #46)', async () => {
@@ -2163,7 +2163,7 @@ for (const code of ['RATE_LIMIT', 'AUTH', 'TRANSPORT'] as const) {
 test('stream: an account that becomes exhausted after release is filtered before calling', async () => {
   let usageCalls = 0
   const codex = new FakeAdapter((_options, account) => serveOk(account))
-  const { pool, health } = makePool(
+  const { pool, health, usage } = makePool(
     { codex },
     {
       families: singleFamily(),
@@ -2180,6 +2180,8 @@ test('stream: an account that becomes exhausted after release is filtered before
       retryAfterMs: 41 * 3_600_000,
     },
   )
+  await usage.quotaFor({ provider: 'codex', account: 'a1', model: 'm' }, false)
+  usage.invalidate('codex', 'a1')
   await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
     assert.ok(error instanceof LlmError)
     assert.equal(error.code, QUOTA_EXCEEDED_CODE)
@@ -2190,20 +2192,23 @@ test('stream: an account that becomes exhausted after release is filtered before
 
 test('stream: the next candidate becoming 100 after the first failure is not called', async () => {
   let b = 20
+  let invalidate = (): void => {}
   const codex = new FakeAdapter((_options, account) => {
     if (account === 'a1') {
       b = 100
+      invalidate()
       return serveFail(new LlmError('first failed', 'TRANSPORT'))
     }
     return serveOk(account)
   })
-  const { pool } = makePool(
+  const { pool, usage } = makePool(
     { codex },
     {
       usage: (_provider, account) => async () =>
         windowUsage(account === 'a2' ? b : 30, 4 * 24 * 60 * 60_000),
     },
   )
+  invalidate = () => usage.invalidate('codex', 'a2')
   await assert.rejects(collect(pool.stream(OPTIONS)), (error: unknown) => {
     assert.ok(error instanceof LlmError)
     assert.equal(error.code, 'TRANSPORT')
@@ -2222,12 +2227,13 @@ test('stream: a released account becoming 100 during a slow sibling lookup is ne
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
+  const hooks = { invalidate: (): void => {} }
   const codex = new FakeAdapter((_options, account) => {
     if (account === 'a2')
       return serveFail(new LlmError('sibling failed', 'TRANSPORT'))
     return serveOk(account)
   })
-  const { pool, health } = makePool(
+  const { pool, health, usage } = makePool(
     { codex },
     {
       usage: (_provider, account) => async () => {
@@ -2238,6 +2244,7 @@ test('stream: a released account becoming 100 during a slow sibling lookup is ne
       },
     },
   )
+  hooks.invalidate = () => usage.invalidate('codex', 'a1')
   health.markUnavailable(
     accountKey('codex', 'a1'),
     MAX_QUOTA_COOLDOWN_MS,
@@ -2250,6 +2257,7 @@ test('stream: a released account becoming 100 during a slow sibling lookup is ne
   const response = collect(pool.stream(OPTIONS))
   await lookupStarted
   a = 100
+  hooks.invalidate()
   release()
   await assert.rejects(response, (error: unknown) => {
     assert.ok(error instanceof LlmError)

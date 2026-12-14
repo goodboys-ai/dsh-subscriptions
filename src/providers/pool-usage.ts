@@ -165,9 +165,33 @@ export class PoolUsageTracker {
         return this.degraded(member, entry.error, entry.lastSnapshot)
       // The cooldown expired: fall through to a fresh, blocking attempt.
     }
+    const generation = this.generation.get(key) ?? 0
     try {
       const snapshot = await this.refresh(key, fetcher)
       const stored = this.entries.get(key)
+      if ((this.generation.get(key) ?? 0) !== generation) {
+        if (stored?.snapshot !== undefined) {
+          const currentFresh =
+            Number.isFinite(stored.at) && stored.at >= minFetchedAt
+          return this.score(member, stored, normalized, currentFresh)
+        }
+        if (stored?.error !== undefined)
+          return this.degraded(member, stored.error, stored.lastSnapshot)
+        // The cache was invalidated and no replacement has landed yet. Treat
+        // the account conservatively rather than spending from the old answer.
+        return { available: false, exhausted: true, urgency: 0, fetchedAt: 0 }
+      }
+      // A reset or another tab may have committed a newer snapshot while this
+      // lookup was in flight. Route on what the cache now holds, never the
+      // superseded answer this call started from.
+      if (stored !== undefined && stored.snapshot !== snapshot) {
+        if (stored.snapshot !== undefined) {
+          const supersededFresh =
+            Number.isFinite(stored.at) && stored.at >= minFetchedAt
+          return this.score(member, stored, normalized, supersededFresh)
+        }
+        return this.degraded(member, stored.error, stored.lastSnapshot)
+      }
       const current = stored?.snapshot === snapshot ? stored : undefined
       const fresh =
         current !== undefined &&

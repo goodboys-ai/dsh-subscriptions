@@ -335,7 +335,6 @@ export class PoolAdapter extends LlmAdapter {
       // every actual request, including the first candidate after a release.
       const quota = await this.options.usage.quotaFor(member, normalized, {
         fresh: true,
-        force: true,
       })
       if (quota.exhausted) {
         exhaustedAccounts.add(accountKey(member.provider, member.account))

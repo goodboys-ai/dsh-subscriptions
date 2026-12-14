@@ -439,20 +439,15 @@ export async function fetchGrokUsage(
       : {}
   const windows: UsageWindow[] = []
   if (
-    config.currentPeriod ||
-    (typeof config.creditUsagePercent === 'number' &&
-      Number.isFinite(config.creditUsagePercent))
+    typeof config.creditUsagePercent === 'number' &&
+    Number.isFinite(config.creditUsagePercent)
   ) {
     const kind: UsageWindow['kind'] =
       config.currentPeriod?.type === 'USAGE_PERIOD_TYPE_WEEKLY'
         ? 'weekly'
         : 'other'
     const resetsAt = grokResetsAt(config.currentPeriod?.end)
-    const usedPercent =
-      typeof config.creditUsagePercent === 'number' &&
-      Number.isFinite(config.creditUsagePercent)
-        ? config.creditUsagePercent
-        : 0
+    const usedPercent = config.creditUsagePercent
     const startsAt = grokResetsAt(config.currentPeriod?.start)
     windows.push({
       kind,

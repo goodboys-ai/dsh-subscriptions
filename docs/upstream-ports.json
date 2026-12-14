@@ -7,7 +7,7 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "f36de34aa00d68849c7dc7b3148607ec06f17085",
+    "sha": "6e92575788d6341b359735d35bc9679ebf593514",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
   "updatedAt": "2026-12-14",
@@ -1340,7 +1340,7 @@
     },
     {
       "upstream": "5cc4cf8a3e9c67a74af319409a787e2eb92411f8",
-      "subject": "fix(copilot): offload the oldest images before a request exceeds the limit (#254)",
+      "subject": "fix(copilot): offload oldest images on HTTP 413 and downscale oversized images (#254)",
       "status": "ported",
       "area": "copilot",
       "forkCommits": ["7f6b92a"],
@@ -1369,7 +1369,7 @@
     },
     {
       "upstream": "17021e856f71da7fbb318a6e3edb50cddf0f72b6",
-      "subject": "fix(pool): cap quota cooldowns and reconcile with fresh usage",
+      "subject": "fix(pool): cap quota cooldowns and reconcile them against usage (#258)",
       "status": "ported",
       "area": "pool",
       "forkCommits": ["7797574", "1be4cb1"],
@@ -1380,7 +1380,7 @@
     },
     {
       "upstream": "1f99b87e9d4ed4625a0ae9a187582c2fc97617bb",
-      "subject": "fix(pool): preserve real retry hints and require fresh evidence",
+      "subject": "fix(pool): preserve retry hints and guard quota recovery after #258",
       "status": "ported",
       "area": "pool",
       "forkCommits": ["7797574", "1be4cb1"],
@@ -1391,21 +1391,21 @@
     },
     {
       "upstream": "7ef04697b6b7be54caf1d5ca9d3a704c14909133",
-      "subject": "Merge pull request #257 from goodki/dsh-plugin-subscriptions",
+      "subject": "Merge pull request #257 from xianglinah/pr/single-account-cooldown",
       "status": "not-applicable",
       "area": "pool",
       "reason": "Merge integration for the single-account cooldown work plus an unrelated tooltip change; neither is adopted wholesale."
     },
     {
       "upstream": "ac00b95a459d8ca8720884c54bc67ad8e66558ee",
-      "subject": "fix(settings): confirm the saved pool cooldown value and hide unsupported controls",
+      "subject": "fix(ui): keep the confirmed cooldown preference across failed saves and late status responses",
       "status": "not-applicable",
       "area": "ui",
       "reason": "Belongs to the optional cooldown switch and its settings UI, which this fork does not adopt."
     },
     {
       "upstream": "25bdbb02b3b52348267c2c2a711c90ee5325eaaa",
-      "subject": "fix(pool): apply cooldown changes after save and preserve retry deadlines while disabled",
+      "subject": "fix(pool): preserve retry deadlines and apply cooldown changes only after saving (#257)",
       "status": "not-applicable",
       "area": "pool",
       "reason": "Depends on the cooldown switch. The fork keeps account quota and authentication parking always on, so these save-after-change and disabled-deadline semantics have no surface here."
@@ -1423,7 +1423,7 @@
     },
     {
       "upstream": "865115fa41b9ec6c133caa416ad4d4626105619e",
-      "subject": "fix(usage): preserve pool health and stale values on failed refresh",
+      "subject": "fix(usage): preserve inference cooldowns and report failed refreshes",
       "status": "ported",
       "area": "usage",
       "forkCommits": ["6561312"],
@@ -1434,21 +1434,21 @@
     },
     {
       "upstream": "c13a68e1abd3492e71b14da3b8f20255f7b60363",
-      "subject": "test(usage): adjust controller arguments after rebase",
+      "subject": "test(usage): pass the new controller arguments after rebasing onto v0.10.0",
       "status": "not-applicable",
       "area": "usage",
       "reason": "Test-only rebase adjustment; the fork has its own controller fixtures."
     },
     {
       "upstream": "1b66bc07de4e7cbfb5b69dc9ef2c5f124292f29c",
-      "subject": "Merge pull request #209 from goodki/dsh-plugin-subscriptions",
+      "subject": "Merge pull request #209 from Arrosam/feat/statusbar-click-refresh",
       "status": "not-applicable",
       "area": "usage",
       "reason": "Merge integration for the click-refresh series; the cumulative behavior is represented by its final commits and 5f412368."
     },
     {
       "upstream": "5f412368d87f614547427ab28212c5f56ca7057c",
-      "subject": "fix(usage): share refresh rounds across views and pace per account",
+      "subject": "fix(usage): share badge refreshes, protect quota cooldowns and clear recovered errors after #209",
       "status": "ported",
       "area": "usage",
       "forkCommits": ["6561312"],
@@ -1470,14 +1470,14 @@
     },
     {
       "upstream": "af732bb1f6d138f043036edc24c985f85ca3a398",
-      "subject": "Merge pull request #229 from goodki/dsh-plugin-subscriptions",
+      "subject": "Merge pull request #229 from FuLuTang/feature/compact-quota-bars",
       "status": "not-applicable",
       "area": "ui",
       "reason": "Merge integration for the compact-bar contribution; the final guarded behavior is represented by 2eed4a80 and 2608ef5f."
     },
     {
       "upstream": "2608ef5fea0859018d0804cf5118a092e8a11ff9",
-      "subject": "fix(ui): guard compact target timing and preference selection",
+      "subject": "fix(ui): guard compact quota targets and announce selected preferences after #229",
       "status": "ported",
       "area": "ui",
       "forkCommits": ["6561312"],
@@ -1495,14 +1495,14 @@
     },
     {
       "upstream": "030b59b2548fb4e4593dc7adbd0b73f420119810",
-      "subject": "feat(codex): allow reset when a selected credit expires soon",
+      "subject": "fix(reset): allow reset when 5-hour window is exhausted and a credit expires soon (#253)",
       "status": "not-applicable",
       "area": "codex",
       "reason": "Superseded by the final selected-card semantics in 5f8d919; the initial patch did not bind the exception to the exact ticket credit or plan coverage."
     },
     {
       "upstream": "5f8d919f6030e9ff61afb2e5d7ac324ff8f298d0",
-      "subject": "fix(codex): base reset eligibility on the selected credit and plan coverage",
+      "subject": "fix(reset): bind redemption to the selected credit and plan coverage after #253",
       "status": "ported",
       "area": "codex",
       "forkCommits": ["c61a777", "7c11584"],
@@ -1514,7 +1514,7 @@
     },
     {
       "upstream": "753297f5827b8da62c8db02cdcbb5f84cb08a413",
-      "subject": "feat(settings): show the last status while the page reopens",
+      "subject": "Show the last subscription settings while reopening the page",
       "status": "ported",
       "area": "ui",
       "forkCommits": ["c61a777", "7c11584"],
@@ -1525,7 +1525,7 @@
     },
     {
       "upstream": "cb097a2cd98911968708bcbbdc5c911ac5fe5c50",
-      "subject": "Merge the subscription dashboard navigation into the settings preview",
+      "subject": "Merge upstream subscription dashboard navigation into settings preview",
       "status": "not-applicable",
       "area": "ui",
       "reason": "Depends on the unified dashboard and sidebar launcher, which remain separate pending designs."
@@ -1546,14 +1546,14 @@
     },
     {
       "upstream": "42f5abf0b54f6e8cd47397b6b82d868f3401697b",
-      "subject": "feat(settings): show the last status while the page reopens",
-      "status": "already-covered",
+      "subject": "Merge pull request #255 from vb2250158/codex/subscriptions-settings-reopen",
+      "status": "not-applicable",
       "area": "ui",
-      "reason": "Duplicate of 753297f5; the fork implemented that single preview behavior once."
+      "reason": "Merge integration for the settings reopen contribution (#255); its 753297f5 preview and d1cb64b2 status gate are ported individually."
     },
     {
       "upstream": "d1cb64b2edf021f65bf7e6cf150652186de0295d",
-      "subject": "fix(settings): disable account actions until status settles",
+      "subject": "fix(settings): require a successful status read before enabling account actions (#255)",
       "status": "ported",
       "area": "ui",
       "forkCommits": ["c61a777", "7c11584"],

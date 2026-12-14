@@ -39,7 +39,6 @@ import { messageOf } from './subscriptions-rpc.js'
 import { failUsage, readUsageCache, subscribeUsage } from './usage-cache.js'
 import {
   emptyUsageRefreshErrors,
-  reconcileUsageRefreshErrors,
   recordAccountRefreshResults,
   recordStatusRefreshError,
   resolveUsageRefreshFailure,
@@ -793,11 +792,12 @@ export function expandedDisplays(
  */
 function accountsOf(status: ProviderStatus | undefined): AccountStatus[] {
   if (status === undefined || status.accounts.length === 0) return []
-  const fallback =
-    status.accounts.find((a) => a.isDefault) ?? status.accounts[0]!
-  return status.accounts
-    .map((a) => (a === fallback ? { ...a, isDefault: true } : a))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+  // Do not promote the first listed account to "default": compact bars must
+  // require an explicit default, while pillAccountOf still falls back to the
+  // first listed account for the text row.
+  return [...status.accounts].sort(
+    (a, b) => Number(b.isDefault) - Number(a.isDefault),
+  )
 }
 
 /** English-dictionary fallback for a missing inject `t` (standalone renders). */
@@ -1082,22 +1082,20 @@ export function SubscriptionUsageBadge({
     }
     const snapshot = lastRoundRef.current
     if (snapshot === undefined) return
+    const failedKeys =
+      errorStateRef.current.statusError === undefined
+        ? new Set(errorStateRef.current.accountErrors.keys())
+        : new Set(
+            snapshot.roster.map(({ provider, account }) =>
+              usageKeyOf(provider, account),
+            ),
+          )
     for (const { provider, account } of snapshot.roster) {
       const key = usageKeyOf(provider, account)
+      if (failedKeys.has(key)) continue
       const cached = readUsageCache(rpc, key)
       if (cached !== undefined) applyUsage(provider, account, cached)
     }
-    const live = new Set(
-      snapshot.roster.map(({ provider, account }) =>
-        usageKeyOf(provider, account),
-      ),
-    )
-    errorStateRef.current = reconcileUsageRefreshErrors(
-      errorStateRef.current,
-      live,
-      (key) => readUsageCache(rpc, key),
-    )
-    setRefreshFailure(resolveUsageRefreshFailure(errorStateRef.current))
     updateDisplays(snapshot)
   }, [applyUsage, rpc, updateDisplays])
 

@@ -784,6 +784,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       method?: 'oauth' | 'keychain',
     ): Promise<void> => {
       if (rpc === undefined) return
+      const epoch = operationEpochRef.current
       setProviderError(provider, undefined)
       try {
         const response = await callSubscriptionsAuth<LoginResponse>(
@@ -794,12 +795,13 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
             ...(method === undefined ? {} : { method }),
           },
         )
+        if (epoch !== operationEpochRef.current) return
         if (
           typeof response.authorizeUrl === 'string' &&
           response.authorizeUrl === ''
         ) {
           // Instant login (e.g. imported from Claude Code credentials)
-          await refresh()
+          if (epoch === operationEpochRef.current) await refresh()
           return
         }
         if (typeof response.authorizeUrl !== 'string') {
@@ -833,7 +835,8 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
         }
         startPolling(provider)
       } catch (error) {
-        setProviderError(provider, messageOf(error))
+        if (epoch === operationEpochRef.current)
+          setProviderError(provider, messageOf(error))
       }
     },
     [rpc, t, setProviderError, startPolling, refresh],
@@ -842,13 +845,15 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const cancel = useCallback(
     async (provider: SubscriptionProvider): Promise<void> => {
       if (rpc === undefined) return
+      const epoch = operationEpochRef.current
       stopPolling(provider)
       try {
         await callSubscriptionsAuth<{ ok: true }>(rpc, 'cancel', { provider })
       } catch (error) {
-        setProviderError(provider, messageOf(error))
+        if (epoch === operationEpochRef.current)
+          setProviderError(provider, messageOf(error))
       }
-      await refresh()
+      if (epoch === operationEpochRef.current) await refresh()
     },
     [rpc, stopPolling, setProviderError, refresh],
   )
@@ -856,6 +861,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const submitManual = useCallback(
     async (provider: SubscriptionProvider): Promise<void> => {
       if (rpc === undefined) return
+      const epoch = operationEpochRef.current
       const input = manualDrafts[provider].trim()
       if (input === '') return
       setProviderError(provider, undefined)
@@ -864,12 +870,13 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
           provider,
           input,
         })
-        if (mountedRef.current)
+        if (epoch === operationEpochRef.current && mountedRef.current)
           setManualDrafts((prev) => ({ ...prev, [provider]: '' }))
       } catch (error) {
-        setProviderError(provider, messageOf(error))
+        if (epoch === operationEpochRef.current)
+          setProviderError(provider, messageOf(error))
       }
-      await refresh()
+      if (epoch === operationEpochRef.current) await refresh()
     },
     [rpc, manualDrafts, setProviderError, refresh],
   )
@@ -882,6 +889,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       name: string,
     ): Promise<void> => {
       if (rpc === undefined) return
+      const epoch = operationEpochRef.current
       if (
         !window.confirm(
           t('logoutAccountConfirm', { provider: name, account: display }),
@@ -895,9 +903,10 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
           account,
         })
       } catch (error) {
-        setProviderError(provider, messageOf(error))
+        if (epoch === operationEpochRef.current)
+          setProviderError(provider, messageOf(error))
       }
-      await refresh()
+      if (epoch === operationEpochRef.current) await refresh()
     },
     [rpc, t, setProviderError, refresh],
   )
@@ -905,6 +914,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
   const setDefault = useCallback(
     async (provider: SubscriptionProvider, account: string): Promise<void> => {
       if (rpc === undefined) return
+      const epoch = operationEpochRef.current
       setProviderError(provider, undefined)
       try {
         await callSubscriptionsAuth<{ ok: true }>(rpc, 'setDefault', {
@@ -912,9 +922,10 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
           account,
         })
       } catch (error) {
-        setProviderError(provider, messageOf(error))
+        if (epoch === operationEpochRef.current)
+          setProviderError(provider, messageOf(error))
       }
-      await refresh()
+      if (epoch === operationEpochRef.current) await refresh()
     },
     [rpc, setProviderError, refresh],
   )
