@@ -592,6 +592,50 @@ test('quotaFor: an inference-expired lookup cannot provide fresh reconciliation 
   assert.equal(expired.freshEvidence, undefined)
 })
 
+test('quotaFor: a lookup invalidated while pending routes on the replacement snapshot', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const tracker = new PoolUsageTracker(() => async () => {
+    calls += 1
+    if (calls === 1) {
+      await gate
+      return { supported: true, windows: [{ kind: 'weekly', usedPercent: 20 }] }
+    }
+    return { supported: true, windows: [{ kind: 'weekly', usedPercent: 100 }] }
+  })
+  const pending = tracker.quotaFor(MEMBER, false, { fresh: true })
+  tracker.invalidate(MEMBER.provider, MEMBER.account)
+  const replacement = await tracker.snapshotFor(
+    MEMBER.provider,
+    MEMBER.account,
+    true,
+  )
+  assert.equal(replacement.windows?.[0]?.usedPercent, 100)
+  release()
+  const quota = await pending
+  assert.equal(quota.exhausted, true)
+})
+
+test('quotaFor: an invalidated lookup with no replacement stays conservative', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tracker = new PoolUsageTracker(() => async () => {
+    await gate
+    return { supported: true, windows: [{ kind: 'weekly', usedPercent: 20 }] }
+  })
+  const pending = tracker.quotaFor(MEMBER, false, { fresh: true })
+  tracker.invalidate(MEMBER.provider, MEMBER.account)
+  release()
+  const quota = await pending
+  assert.equal(quota.exhausted, true)
+  assert.equal(quota.available, false)
+})
+
 test('snapshotFor: badge force pacing is per account and leaves Settings force independent', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   let callsA = 0
