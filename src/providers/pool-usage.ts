@@ -46,6 +46,8 @@ export interface MemberQuota {
 export interface QuotaLookupOptions {
   /** Await a live refresh when the cached snapshot is stale instead of serving SWR. */
   fresh?: boolean
+  /** Revalidate even a fresh success; never bypass a negative-cache failure cooldown. */
+  force?: boolean
   /** Require a snapshot fetched at or after this epoch ms (still respects failure cooldowns). */
   minFetchedAt?: number
 }
@@ -149,7 +151,7 @@ export class PoolUsageTracker {
       if (entry.snapshot !== undefined) {
         const fresh = withinWindow && entry.at >= minFetchedAt
         const quota = this.score(member, entry, normalized, fresh)
-        if (fresh) return quota
+        if (fresh && options?.force !== true) return quota
         if (
           options?.fresh !== true &&
           !quota.exhausted &&
@@ -392,8 +394,21 @@ export class PoolUsageTracker {
     normalized = false,
     fresh = false,
   ): MemberQuota {
-    const windows = (entry.snapshot.windows ?? []).filter((window) =>
-      windowApplies(window, member.model),
+    const windows = entry.snapshot.supported
+      ? (entry.snapshot.windows ?? []).filter((window) =>
+          windowApplies(window, member.model),
+        )
+      : []
+    // Only well-formed, current quota can lift a long cooldown. Invalid windows
+    // still degrade conservatively for routing, but never count as fresh proof.
+    const now = Date.now()
+    const evidenceWindows = windows.filter(
+      (window) =>
+        Number.isFinite(window.usedPercent) &&
+        window.usedPercent >= 0 &&
+        window.usedPercent <= 100 &&
+        (window.resetsAt === undefined ||
+          (Number.isFinite(window.resetsAt) && window.resetsAt > now)),
     )
     let available = true
     let exhausted = false
@@ -413,7 +428,9 @@ export class PoolUsageTracker {
       exhausted,
       urgency,
       fetchedAt: entry.at,
-      ...(fresh && windows.length > 0 ? { freshEvidence: true as const } : {}),
+      ...(fresh && evidenceWindows.length > 0
+        ? { freshEvidence: true as const }
+        : {}),
     }
   }
 }

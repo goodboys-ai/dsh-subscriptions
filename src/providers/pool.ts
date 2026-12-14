@@ -316,9 +316,41 @@ export class PoolAdapter extends LlmAdapter {
       throw this.exhaustedWithWarn(options.model, members)
     const failures: LlmError[] = []
     const emptied: ConcretePoolMember[] = []
+    const exhaustedAccounts = new Set<string>()
+    const normalized = this.options.strategy === 'quota_normalized'
     for (const member of candidates) {
       const adapter = this.options.adapters[member.provider]
-      if (adapter === undefined) continue
+      options.signal?.throwIfAborted()
+      if (
+        adapter === undefined ||
+        !this.options.health.isMemberAvailable(
+          member.provider,
+          member.account,
+          member.model,
+        )
+      ) {
+        continue
+      }
+      // select() is only a snapshot. Recheck health and current quota before
+      // every actual request, including the first candidate after a release.
+      const quota = await this.options.usage.quotaFor(member, normalized, {
+        fresh: true,
+        force: true,
+      })
+      if (quota.exhausted) {
+        exhaustedAccounts.add(accountKey(member.provider, member.account))
+        continue
+      }
+      options.signal?.throwIfAborted()
+      if (
+        !this.options.health.isMemberAvailable(
+          member.provider,
+          member.account,
+          member.model,
+        )
+      ) {
+        continue
+      }
       const iterator = streamAccountWithReplay(
         adapter,
         { ...options, provider: member.provider },
@@ -417,6 +449,9 @@ export class PoolAdapter extends LlmAdapter {
       }
       return
     }
+    if (failures.length === 0 && exhaustedAccounts.size > 0) {
+      throw this.quotaExhaustedError(options.model)
+    }
     const retryNow = emptied.some((member) =>
       this.options.health.isMemberAvailable(
         member.provider,
@@ -424,7 +459,13 @@ export class PoolAdapter extends LlmAdapter {
         member.model,
       ),
     )
-    throw this.exhaustedWithWarn(options.model, members, failures, retryNow)
+    throw this.exhaustedWithWarn(
+      options.model,
+      members,
+      failures,
+      retryNow,
+      exhaustedAccounts.size > 0 ? [QUOTA_EXCEEDED_CODE] : [],
+    )
   }
 
   /**
@@ -617,8 +658,15 @@ export class PoolAdapter extends LlmAdapter {
     pool: ConcretePoolMember[],
     failures: readonly LlmError[] = [],
     retryNow = false,
+    extraCoolingReasons: readonly string[] = [],
   ): LlmError {
-    const error = this.exhausted(model, pool, failures, retryNow)
+    const error = this.exhausted(
+      model,
+      pool,
+      failures,
+      retryNow,
+      extraCoolingReasons,
+    )
     this.options.onWarn(
       `pool "${model}": exhausted (${error.code}: ${error.message})`,
     )
@@ -631,6 +679,7 @@ export class PoolAdapter extends LlmAdapter {
     pool: ConcretePoolMember[],
     failures: readonly LlmError[] = [],
     retryNow = false,
+    extraCoolingReasons: readonly string[] = [],
   ): LlmError {
     if (pool.length === 0) {
       return new LlmError(
@@ -672,7 +721,10 @@ export class PoolAdapter extends LlmAdapter {
       cooling === undefined ? undefined : recoveryHintUntil(cooling)
     const retryAfterMs =
       recovery === undefined ? undefined : Math.max(recovery - Date.now(), 1)
-    const coolingReasons = this.options.health.unavailableReasons(keys)
+    const coolingReasons = [
+      ...this.options.health.unavailableReasons(keys),
+      ...extraCoolingReasons,
+    ]
     const codes = [...failures.map((error) => error.code), ...coolingReasons]
     if (codes.length === 0)
       return new LlmError(`pool "${model}" has no usable member`, 'NO_ADAPTER')

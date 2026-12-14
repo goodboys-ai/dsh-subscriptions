@@ -693,3 +693,42 @@ test('snapshotFor: a missing login releases the next limited forced slot', async
   await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 60_000 })
   assert.equal(calls, 2)
 })
+
+test('quotaFor: freshEvidence rejects expired, out-of-range, and undisclosed percentages', async () => {
+  const now = Date.now()
+  const valid = trackerOf(async () => ({
+    supported: true,
+    windows: [{ kind: 'weekly', usedPercent: 30, resetsAt: now + 60_000 }],
+  }))
+  assert.equal(
+    (await valid.tracker.quotaFor(MEMBER, false, { fresh: true }))
+      .freshEvidence,
+    true,
+  )
+  const windows: UsageWindow[] = [
+    { kind: 'weekly', usedPercent: 30, resetsAt: now - 1 },
+    { kind: 'weekly', usedPercent: -1, resetsAt: now + 60_000 },
+    { kind: 'weekly', usedPercent: 101, resetsAt: now + 60_000 },
+    { kind: 'weekly', resetsAt: now + 60_000 } as UsageWindow,
+  ]
+  for (const window of windows) {
+    const { tracker } = trackerOf(async () => ({
+      supported: true,
+      windows: [window],
+    }))
+    const quota = await tracker.quotaFor(MEMBER, false, { fresh: true })
+    assert.equal(quota.freshEvidence, undefined)
+  }
+})
+
+test('quotaFor: minFetchedAt still gates fresh evidence after a successful refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const { tracker } = trackerOf(async () => OK_USAGE)
+  await tracker.quotaFor(MEMBER)
+  t.mock.timers.tick(1000)
+  const quota = await tracker.quotaFor(MEMBER, false, {
+    fresh: true,
+    minFetchedAt: 3000,
+  })
+  assert.equal(quota.freshEvidence, undefined)
+})
