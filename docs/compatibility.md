@@ -33,19 +33,20 @@ Anything outside the window is unsupported. Versions inside the peer range but o
 
 ## Compatibility table
 
-The source targets `0.6.0`, with peers `>=0.1.7-rc.2 <0.4.0-0`. Gate results below were first recorded locally on 2026-09-30 and confirmed by main CI on 2026-10-02; the `0.2.2-rc.5` row was recorded locally on 2026-11-19, and the `0.3.0-rc.1` row on 2026-12-12. The CI matrix runs identical gates on pull requests and on pushes to main. A cell becomes ✅ only from a green gate run, never from "it should work".
+The source targets `0.6.1`, with peers `>=0.1.7-rc.2 <0.4.0-0`. Gate results below were first recorded locally on 2026-09-30 and confirmed by main CI on 2026-10-02; the `0.2.2-rc.5` row was recorded locally on 2026-11-19, the `0.3.0-rc.1` row on 2026-12-12, and the `0.3.0-rc.2` row on 2026-12-14. The CI matrix runs identical gates on pull requests and on pushes to main. A cell becomes ✅ only from a green gate run, never from "it should work".
 
 | DSH | build | tests | host exports | host contract | boot smoke | host E2E |
 | --- | --- | --- | --- | --- | --- | --- |
 | `0.1.7-rc.2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `0.2.2-rc.5` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `0.3.0-rc.1` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `0.3.0-rc.2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 The boot smoke and host E2E installed the packed tarball (no `node_modules`). The host E2E used the host's default workspace on every version, without the directory picker.
 
 ## Plugin versioning
 
-The plugin uses semver independently of DSH (`0.1.0`, `0.1.1`, …). During the `0.x` series, use a patch for compatible fixes or DSH support expansion that keeps the old window, and a minor for a new provider, a breaking setting, or dropped DSH support. Removing a provider is also a breaking change and uses a minor. A peer-range move still requires a new plugin version and tag; it does not create one plugin release line per DSH minor. The current source version `0.6.0` supports a three-version window (`0.1.7-rc.2`, `0.2.2-rc.5`, and `0.3.0-rc.1`), so its minor version cannot identify one DSH minor. The peer range and CI matrix state host compatibility; plugin patches can ship between DSH releases.
+The plugin uses semver independently of DSH (`0.1.0`, `0.1.1`, …). During the `0.x` series, use a patch for compatible fixes or DSH support expansion that keeps the old window, and a minor for a new provider, a breaking setting, or dropped DSH support. Removing a provider is also a breaking change and uses a minor. A peer-range move still requires a new plugin version and tag; it does not create one plugin release line per DSH minor. The current source version `0.6.1` supports a four-version window (`0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.1`, and `0.3.0-rc.2`), so its minor version cannot identify one DSH minor. The peer range and CI matrix state host compatibility; plugin patches can ship between DSH releases.
 
 Every release tag matches `package.json` (`v0.1.0` for version `0.1.0`). Once that tag is published, users can pin with it. The `v0.1.0` release predates the package rename, so its npm pin uses the scoped name under which it was published:
 
