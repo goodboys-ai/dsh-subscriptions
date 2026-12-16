@@ -2,7 +2,7 @@
 
 ## v0.7.1 — 2026-12-16
 
-- **DSH 0.3.0-rc.3 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.2`, and `0.3.0-rc.3`; `0.3.0-rc.1` leaves it because the newest minor line keeps at most two gated RCs. DSH peers remain `>=0.1.7-rc.2 <0.4.0-0`, with no dependency floor changes. The `cordis` and `schemastery` peers also admit `~4.2.1` and `~3.20.1`, the floors DSH `0.3.0-rc.3` requires. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.
+- **DSH 0.3.0-rc.3 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.2`, and `0.3.0-rc.3`; `0.3.0-rc.1` leaves it because the newest minor line keeps at most two gated RCs. DSH peers remain `>=0.1.7-rc.2 <0.4.0-0`, with no dependency floor changes. The `cordis` and `schemastery` peers explicitly list `~4.2.1` and `~3.20.1`, the floors DSH `0.3.0-rc.3` declares: the pin check requires every gated host's complete tilde range verbatim, and the resolved SemVer set is unchanged because `~4.2.0` and `~3.20.0` already covered those patches. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.
 
 ## v0.7.0 — 2026-12-14
 
