@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.7.1 — 2026-12-16
+
+- **DSH 0.3.0-rc.3 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.2`, and `0.3.0-rc.3`; `0.3.0-rc.1` leaves it because the newest minor line keeps at most two gated RCs. DSH peers remain `>=0.1.7-rc.2 <0.4.0-0`, with no dependency floor changes. The `cordis` and `schemastery` peers also admit `~4.2.1` and `~3.20.1`, the floors DSH `0.3.0-rc.3` requires. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.
+
 ## v0.7.0 — 2026-12-14
 
 - **Copilot image requests recover from HTTP 413.** Both Copilot wires cap and downscale outgoing images, cancel the rejected response body, and hand the host an image-offload request. Multi-image requests offload at most N−1, choosing the oldest images whose bytes cover roughly half the retained budget, so the newest image retries alone; four equal images therefore offload two, not three. Each further 413 repeats this reduction through 8→4→2→1→0; an image set with nothing left returns the original HTTP 413. Claude's proactive budget and replay behavior are unchanged.
