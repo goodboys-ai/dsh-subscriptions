@@ -176,7 +176,7 @@ function assertSendable(body: Record<string, unknown>): void {
 /** Build the request body for a history; it must be sendable and must not touch the history. */
 function build(
   messages: readonly TranslatableMessage[],
-  extra: Partial<GenerateOptions> = {},
+  extra: { purpose?: string } = {},
 ): Record<string, unknown> {
   const before = structuredClone(messages)
   const options: GenerateOptions = {
@@ -191,9 +191,14 @@ function build(
         parameters: { type: 'object' },
       },
     ],
-    ...extra,
   }
-  const body = claudeRequestBody(options, messages, 32_000)
+  const body = claudeRequestBody(
+    extra.purpose === undefined
+      ? options
+      : { ...options, purpose: extra.purpose },
+    messages,
+    32_000,
+  )
   assert.deepEqual(messages, before, 'the input messages are not mutated')
   assertSendable(body)
   return body
@@ -202,7 +207,7 @@ function build(
 /** The messages {@link build} sends, without cache marks: those move as the conversation grows. */
 function send(
   messages: readonly TranslatableMessage[],
-  extra?: Partial<GenerateOptions>,
+  extra?: { purpose?: string },
 ): AnthropicMessage[] {
   return wire(build(messages, extra)).map((message) => ({
     role: message.role,
