@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { MessageId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, Message } from '@deepseek-ai/dsh-llm'
 import type { AccountAwareAdapter } from '../src/providers/accounts.js'
 import { accountModelId } from '../src/providers/account-preferences.js'
 import { saveAccountSession } from '../src/auth/store.js'
@@ -17,6 +18,14 @@ import { createFakeConnection } from './fake-connection.js'
 const MODEL = 'claude-opus-5-5'
 const SNAPSHOT = 'claude-opus-5-5-20260901'
 const SONNET = 'claude-sonnet-5-5'
+const HISTORY: Message[] = [
+  {
+    id: MessageId('u0'),
+    role: 'user',
+    content: [{ type: 'text', text: 'hi' }],
+    source: { kind: 'user' },
+  },
+]
 const SUCCESS = [
   {
     type: 'message_start',
@@ -121,7 +130,7 @@ test('Claude Speed RPC covers persistence, subagents, accounts, and cooldown cle
       for await (const chunk of adapters.get('claude')!.stream({
         provider: 'claude',
         model,
-        messages: [],
+        messages: HISTORY,
         sessionId: sessionId as NonNullable<GenerateOptions['sessionId']>,
       }))
         void chunk

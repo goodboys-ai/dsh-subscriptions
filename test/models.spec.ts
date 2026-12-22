@@ -1037,6 +1037,7 @@ test('claudeRequestBody ships the cache breakpoints and never exceeds four', () 
     history.push(claudeMessage(`u${turn}`, 'user', `q${turn}`))
     history.push(claudeMessage(`a${turn}`, 'assistant', `r${turn}`))
   }
+  history.push(claudeMessage('u16', 'user', 'q16'))
   const body = claudeRequestBody(
     {
       provider: 'claude',
@@ -1090,6 +1091,7 @@ function claudeHistory(turns: number): Message[] {
     history.push(claudeMessage(`u${turn}`, 'user', `q${turn}`))
     history.push(claudeMessage(`a${turn}`, 'assistant', `r${turn}`))
   }
+  history.push(claudeMessage(`u${turns}`, 'user', `q${turns}`))
   return history
 }
 

@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "6e92575788d6341b359735d35bc9679ebf593514",
+    "sha": "9f3e48d7a049bb78f5a2a43610c5e319a94e3f49",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-22",
   "entries": [
     {
       "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
@@ -1575,6 +1575,150 @@
       "status": "not-applicable",
       "area": "release",
       "reason": "Upstream release versioning does not apply; the fork versions independently."
+    },
+    {
+      "upstream": "562c5d2d61722d73ad81b17fa1b635939a7a87e6",
+      "subject": "fix(claude): leave blank text out of the system blocks",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Blank system text is left out of the Claude system array, so a withdrawn prompt section no longer puts an empty block under the tools+system cache mark."
+    },
+    {
+      "upstream": "5e3dd0a0f7749374bbadb8809543dd7c7de3a0fe",
+      "subject": "fix(claude): never place a message cache mark on blank text",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "A message cache mark that would land on blank text moves to the nearest earlier block that can carry it."
+    },
+    {
+      "upstream": "e317df2ee20a7d5a1a575f02d9bfae13acb45755",
+      "subject": "test(claude): cover blank system blocks and cache marks",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Covered by test/claude-blank-blocks.spec.ts: blank system blocks and cache-mark movement."
+    },
+    {
+      "upstream": "5bda72d1bdb57dad514048349b513d7568d1107b",
+      "subject": "fix(claude): leave empty text out of the message history",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Empty user and assistant text is left out of the message history; a message left with nothing is omitted."
+    },
+    {
+      "upstream": "02e2a07ca64d55c88f7fce7b9f503f760e2a273e",
+      "subject": "test(claude): cover empty text in the message history",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Covered by test/claude-blank-blocks.spec.ts: empty text in the message history."
+    },
+    {
+      "upstream": "ceb7a06e7af3c1e0ee43fd7700e414c0ec1c88da",
+      "subject": "fix(claude): leave whitespace-only text out of the conversation",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Whitespace-only system, user, and assistant text is left out; tool-result whitespace stays, because a tool result is data."
+    },
+    {
+      "upstream": "e8bd37d8c42be38e470b3fa691e03bcf1475b415",
+      "subject": "fix(claude): refuse an unusable conversation before sending it",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "A conversation with no content, or whose blank first or last user-side turn would leave an assistant message there, is refused with INVALID_REQUEST before it is posted. A prefill is refused for Claude 4.6 and later, and a prefill whose last text ends with whitespace is refused for every model."
+    },
+    {
+      "upstream": "2ee831474f00462d662ee1345062a467d285f054",
+      "subject": "test(claude): cover blank text rules and refused conversations",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Covered by test/claude-blank-blocks.spec.ts: blank-text rules and refused conversations."
+    },
+    {
+      "upstream": "a18341cc4c1c2fe5af7870a2dad6c0dd3c3041b4",
+      "subject": "fix(claude): judge the first and last turn by what is sent",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "An assistant message of which nothing is sent is not treated as the first or last turn. This fork replays no thinking, so the check uses the blocks actually assembled."
+    },
+    {
+      "upstream": "772cd9a531fd64d075c704c4eacfc122c17f91cf",
+      "subject": "test(claude): cover assistant messages of which nothing is sent",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-blank-blocks.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Covered by test/claude-blank-blocks.spec.ts: assistant messages of which nothing is sent. Signed-thinking cases are omitted because this fork does not replay thinking."
+    },
+    {
+      "upstream": "41e803c62cdd5b5ea154649363733145d6013bcc",
+      "subject": "fix(claude): send failed tool results as text only",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-error-tool-results.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "A failed tool result is sent as one non-blank string, and its images follow the tool_result blocks of the same user message. Successful results are unchanged."
+    },
+    {
+      "upstream": "dbf4237f921f1db34766cd1f4e8579026dfeeee7",
+      "subject": "test(claude): cover blank text with failed tool-result images",
+      "status": "ported",
+      "area": "claude",
+      "forkCommits": ["e5a39e0"],
+      "evidence": {
+        "test": "test/claude-error-tool-results.spec.ts",
+        "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
+      },
+      "reason": "Covered by test/claude-error-tool-results.spec.ts, including blank text beside a failed image result."
     }
   ]
 }

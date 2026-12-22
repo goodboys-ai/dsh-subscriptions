@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.3 — 2026-12-22
+
+- **Claude requests no longer send blank text or illegal failed tool results.** Empty or whitespace-only system, user, and assistant text is left out of the Messages request. A cache mark that would land on blank text moves to the nearest earlier block that can carry it. A failed tool result is sent as one non-blank string, and its images follow the `tool_result` blocks of the same user message. A conversation the API cannot answer as it was meant — no content, a blank first or last user turn that would leave an assistant message at that end, a prefill a Claude 4.6+ model refuses, or a prefill whose last assistant text ends with whitespace on any model — fails locally with `INVALID_REQUEST` and is not posted. Stored history is not modified.
+- **Upstream review advanced to `9f3e48d` (2026-12-22).** The twelve non-merge commits in `6e925757..9f3e48d` are Claude wire fixes and their tests; the three merge commits add no independent change. Thinking-replay behavior stays a separate pending decision, because this fork still does not replay thinking blocks.
+
 ## v0.7.2 — 2026-12-18
 
 - **DSH 0.3.0-rc.4 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.3`, and `0.3.0-rc.4`; `0.3.0-rc.2` leaves it because the newest minor line keeps at most two gated RCs. DSH peers remain `>=0.1.7-rc.2 <0.4.0-0`, and the `cordis` and `schemastery` peers are unchanged because `0.3.0-rc.4` declares the same floors as `0.3.0-rc.3`. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.

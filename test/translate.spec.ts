@@ -889,8 +889,22 @@ test('tool-result images: image-only errors, multiple images and separate turns 
     },
   ]
   const anthropic = toAnthropicMessages(messages)
-  assert.equal(anthropic[0].content[0].is_error, true)
-  assert.equal((anthropic[0].content[0].content as unknown[]).length, 2)
+  // Anthropic accepts only non-empty text in a failed result, so its images follow it.
+  const [failed, ...followUp] = anthropic[0].content
+  assert.equal(failed.is_error, true)
+  assert.equal(
+    failed.content,
+    'The tool call failed. No text is available from its result.',
+  )
+  const wireImage = {
+    type: 'image',
+    source: { type: 'base64', media_type: 'image/jpeg', data: 'aGk=' },
+  }
+  assert.deepEqual(followUp, [
+    { type: 'text', text: 'Images from tool result first:' },
+    wireImage,
+    wireImage,
+  ])
   const responses = toResponsesInput(messages).input
   assert.equal(
     responses[0].output,
@@ -914,6 +928,31 @@ test('tool-result images: image-only errors, multiple images and separate turns 
     type: 'image_url',
     image_url: { url: 'data:image/jpeg;base64,aGk=' },
   })
+})
+
+test('first-class tool images are labelled with the call each belongs to', () => {
+  const messages = ['first', 'second'].map(
+    (toolCallId): TranslatableMessage => ({
+      role: 'tool',
+      toolCallId,
+      content: [{ type: 'image', mediaType: 'image/png', dataBase64: 'aGk=' }],
+    }),
+  )
+  const labelled = (textType: string, image: Record<string, unknown>) => [
+    { type: textType, text: 'Images from tool result first:' },
+    image,
+    { type: textType, text: 'Images from tool result second:' },
+    image,
+  ]
+  const url = 'data:image/png;base64,aGk='
+  assert.deepEqual(
+    toResponsesInput(messages).input[2].content,
+    labelled('input_text', { type: 'input_image', image_url: url }),
+  )
+  assert.deepEqual(
+    toChatMessages(messages)[2].content,
+    labelled('text', { type: 'image_url', image_url: { url } }),
+  )
 })
 
 test('Responses translator: text + tool call stream yields usage before finish', () => {

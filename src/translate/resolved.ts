@@ -39,6 +39,11 @@ export interface ResolvedToolResultBlock {
   content: readonly TranslatableBlock[]
 }
 
+/** The text sent ahead of images that travel outside the tool result they belong to. */
+export function toolResultImagesLabel(callId: string): string {
+  return `Images from tool result ${callId}:`
+}
+
 /**
  * Wires with text-only tool outputs receive images in a following user turn.
  * Defer that turn until all consecutive user messages have been processed:
@@ -66,7 +71,7 @@ export function withToolResultImages(
         images.push(
           {
             type: 'text',
-            text: `Images from tool result ${String(message.toolCallId)}:`,
+            text: toolResultImagesLabel(String(message.toolCallId)),
           },
           ...parts,
         )
@@ -82,7 +87,7 @@ export function withToolResultImages(
         images.push(
           {
             type: 'text',
-            text: `Images from tool result ${String(block.toolCallId)}:`,
+            text: toolResultImagesLabel(String(block.toolCallId)),
           },
           ...parts,
         )

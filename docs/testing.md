@@ -201,6 +201,8 @@ Issue and PR numbers refer to the upstream tracker, `V1ki/dsh-plugin-subscriptio
 
 **[#24](https://github.com/V1ki/dsh-plugin-subscriptions/issues/24).** The Claude route sent no `cache_control`, so every request reprocessed the whole prompt. Re-introduced as: `markMessageCache` does nothing; separately, the system block gets no breakpoint. Specs that failed: `translate`, `models`, `anthropic-messages.property`.
 
+**Claude blank text and failed tool results.** A withdrawn system-prompt section, or blank text beside a tool call, made Anthropic answer HTTP 400, and a failed tool result that carried an image did the same. Re-introduced as: blank text is sent, a cache mark may land on it, and a failed result keeps its images inside the `tool_result`. Specs that failed: `claude-blank-blocks`, `claude-error-tool-results`.
+
 **[#27](https://github.com/V1ki/dsh-plugin-subscriptions/issues/27).** A closed rate-limit window failed the turn instead of waiting. Re-introduced as: the configured wait no longer widens the retry ceiling. Specs that failed: `rate-limit`.
 
 **[#46](https://github.com/V1ki/dsh-plugin-subscriptions/issues/46).** A failed usage snapshot was not cached, so `quota_aware` hit the rate-limited endpoint on every request. Re-introduced as: no cooldown entry after a failed refresh. Specs that failed: `pool-usage`, `pool`, `usage`.
