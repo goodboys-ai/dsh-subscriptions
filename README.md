@@ -124,6 +124,10 @@ Cache reads have the same API price for either TTL. One-hour writes are priced a
 
 Changing TTL on a cached conversation may rewrite the prefix. Upstream testing found that the first one-hour request after five-minute writes rewrote a conversation-tail prefix, while a system-only breakpoint could hit. A five-minute request can read a one-hour entry; a one-hour-marked read does not upgrade an existing five-minute entry's lifetime. These observations are not live-account verification of this fork.
 
+## Claude request text and failed tool results
+
+The Messages API rejects a request that carries empty or whitespace-only text, a cache mark on such text, or a failed `tool_result` that is not one non-blank string. This plugin therefore leaves blank system, user, and assistant text out of the request, and moves a cache mark that would land on blank text to the nearest earlier block that can carry it. A tool result is data: a successful result keeps its whitespace, and a failed result is sent as one string, with its images placed after the `tool_result` blocks of the same user message. A conversation the API cannot answer as it was meant is refused locally with `INVALID_REQUEST` and is not posted: one with no content, one whose blank first or last user-side turn would leave an assistant message at that end, or one that ends with an assistant message a Claude 4.6 or later model refuses. Stored history is not modified. These rules do not replay thinking blocks; that remains a separate pending decision.
+
 ## Usage coloring
 
 **Settings → Subscriptions → Usage coloring** offers one browser-local dropdown:
