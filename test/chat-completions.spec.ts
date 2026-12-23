@@ -573,6 +573,42 @@ test('streamChatCompletions: a stream without a finish chunk throws STREAM_CLOSE
   )
 })
 
+test('streamChatCompletions: [DONE] without a finish_reason throws STREAM_CLOSED', async () => {
+  const stream = byteStream([
+    frame({ choices: [{ delta: { content: 'hi' } }] }),
+    'data: [DONE]\n\n',
+  ])
+  const chunks: StreamChunk[] = []
+  await assert.rejects(
+    async () => {
+      for await (const chunk of streamChatCompletions(stream))
+        chunks.push(chunk)
+    },
+    (error: unknown) =>
+      error instanceof LlmError && error.code === 'STREAM_CLOSED',
+  )
+  // Content deltas before the premature [DONE] are still yielded; the stream
+  // must not silently close open blocks without a finish chunk.
+  assert.deepEqual(
+    chunks.map((chunk) => chunk.type),
+    ['block-start', 'text-delta'],
+  )
+})
+
+test('streamChatCompletions: finish_reason before [DONE] terminates normally', async () => {
+  const stream = byteStream([
+    frame({ choices: [{ delta: { content: 'hi' } }] }),
+    frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+    'data: [DONE]\n\n',
+  ])
+  const chunks: StreamChunk[] = []
+  for await (const chunk of streamChatCompletions(stream)) chunks.push(chunk)
+  assert.deepEqual(
+    chunks.map((chunk) => chunk.type),
+    ['block-start', 'text-delta', 'block-end', 'finish'],
+  )
+})
+
 test('streamChatCompletions: malformed payload throws MALFORMED_RESPONSE without provider text', async () => {
   const marker = 'customer-input SHORT_SECRET!'
   const stream = byteStream([

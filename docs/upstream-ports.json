@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "9f3e48d7a049bb78f5a2a43610c5e319a94e3f49",
+    "sha": "95526aa2afbd5741ac4b1db89c054d8e71511b1c",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "entries": [
     {
       "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
@@ -1255,7 +1255,7 @@
       "subject": "feat: replace antigravity with official google-ai-ultra provider (#261)",
       "status": "pending",
       "area": "antigravity",
-      "reason": "This is a lossy provider migration, not a compatible protocol fix: old tokens require reauthentication, Antigravity output images have no replacement, and its usage endpoint becomes unsupported. Preserve the working provider until a dedicated OAuth/DPoP, pool, UX and host-E2E migration is designed."
+      "reason": "This is a lossy provider migration, not a compatible protocol fix: old tokens require reauthentication, Antigravity output images have no replacement, and its usage endpoint was unsupported at that commit; upstream added usage reporting later in `345270d` and `98c41fb`. Preserve the working provider until a dedicated OAuth/DPoP, pool, UX and host-E2E migration is designed."
     },
     {
       "upstream": "295c11e5e5f659417df1dc7f2fe2d6d30f5cd808",
@@ -1719,6 +1719,63 @@
         "note": ".agents/notes/implemented/provider/2026-12-22-claude-blank-text.md"
       },
       "reason": "Covered by test/claude-error-tool-results.spec.ts, including blank text beside a failed image result."
+    },
+    {
+      "upstream": "80bab0b829cd5547ce965ec6f35e3d7b5b072f1e",
+      "subject": "fix(codex): map Persistent to the subscription wire effort",
+      "status": "ported",
+      "area": "codex",
+      "forkCommits": ["b1cbeda"],
+      "evidence": {
+        "test": "test/models.spec.ts"
+      },
+      "reason": "Persistent stays in discovery and the picker, but codexWireEffort sends disabled on the Responses wire, matching the Codex CLI. Saved ultra selections still send max."
+    },
+    {
+      "upstream": "39c1d80569c044e5bc34e02c5bcb33a395dbcdb9",
+      "subject": "feat(proxy): follow the operating system proxy",
+      "status": "not-applicable",
+      "area": "proxy",
+      "reason": "The system-proxy feature targets upstream's plugin-level proxy layer. This fork retired that layer in favor of host-managed network routing; its src/http.ts is a hostFetch shim with no proxy config to probe or persist."
+    },
+    {
+      "upstream": "c1e38cab8699cc98e97560cc1eac68fb317ff496",
+      "subject": "fix(proxy): keep discovery alive when a password holds a literal percent",
+      "status": "not-applicable",
+      "area": "proxy",
+      "reason": "A fix inside the system-proxy password handling this fork does not carry. No corresponding code path exists here."
+    },
+    {
+      "upstream": "961dbbf2cd4cb06f3091abd1e4a9413f4c9b79af",
+      "subject": "fix: handle premature [DONE] and compact token unit promotion",
+      "status": "ported",
+      "area": "translate",
+      "forkCommits": ["b1cbeda"],
+      "evidence": {
+        "test": "test/chat-completions.spec.ts"
+      },
+      "reason": "A chat-completions [DONE] without a finish chunk now throws STREAM_CLOSED, matching EOF. The formatCompactTokens unit-promotion helper has no counterpart in this fork's rewritten client."
+    },
+    {
+      "upstream": "345270d9fcc0254d3df011d598fac392b8604dd9",
+      "subject": "feat(google-ai-ultra): show monthly quota and per-model usage",
+      "status": "pending",
+      "area": "google-ai-ultra",
+      "reason": "Extends the google-ai-ultra provider this fork has not adopted: the Antigravity route stays pending the same migration design. Monthly quota display and per-model shares cannot land on the fork's rewritten usage UI without that provider."
+    },
+    {
+      "upstream": "98c41fb8ec36f036b29367df96b1254c8f075c2d",
+      "subject": "fix(google-ai-ultra): harden quota URL, exhausted proto3, and model usage UI",
+      "status": "pending",
+      "area": "google-ai-ultra",
+      "reason": "Follow-up hardening on the google-ai-ultra usage fetcher and per-model UI. It belongs to the pending provider migration, not to an Antigravity patch."
+    },
+    {
+      "upstream": "d2c1f2bbc3c74b4c6fc83c811de2c5a359a43e51",
+      "subject": "fix(proxy): preserve auth on test connection and prevent auto-refresh race",
+      "status": "not-applicable",
+      "area": "proxy",
+      "reason": "Manual proxy test-connection auth and auto OS-proxy probe generations target the system-proxy implementation this fork does not have. There is no draft route or auto probe to fix here."
     }
   ]
 }
