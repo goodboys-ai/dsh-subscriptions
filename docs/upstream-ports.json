@@ -1255,7 +1255,7 @@
       "subject": "feat: replace antigravity with official google-ai-ultra provider (#261)",
       "status": "pending",
       "area": "antigravity",
-      "reason": "This is a lossy provider migration, not a compatible protocol fix: old tokens require reauthentication, Antigravity output images have no replacement, and its usage endpoint becomes unsupported. Preserve the working provider until a dedicated OAuth/DPoP, pool, UX and host-E2E migration is designed."
+      "reason": "This is a lossy provider migration, not a compatible protocol fix: old tokens require reauthentication, Antigravity output images have no replacement, and its usage endpoint was unsupported at that commit; upstream added usage reporting later in `345270d` and `98c41fb`. Preserve the working provider until a dedicated OAuth/DPoP, pool, UX and host-E2E migration is designed."
     },
     {
       "upstream": "295c11e5e5f659417df1dc7f2fe2d6d30f5cd808",

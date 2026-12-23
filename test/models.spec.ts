@@ -892,6 +892,7 @@ test('Codex keeps Persistent in discovery but sends disabled on the wire', async
       false,
     )
     assert.deepEqual(body.reasoning, { effort: 'disabled', summary: 'auto' })
+    assert.deepEqual(body.input, input)
   }
 })
 
