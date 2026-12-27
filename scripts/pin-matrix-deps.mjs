@@ -59,11 +59,16 @@ function publishedAt(name, dshVersion) {
         '--fetch-retries=2',
         '--fetch-timeout=15000',
       ],
-      { stdio: 'ignore', timeout: 90000 },
+      { stdio: ['ignore', 'ignore', 'pipe'], timeout: 90000 },
     )
     return true
-  } catch {
-    return false
+  } catch (error) {
+    const stderr = error.stderr?.toString() ?? ''
+    // Only a package the registry does not publish at this version counts as
+    // unpublished; a network failure must not silently drop a companion the
+    // build needs, so it rethrows and fails the pin loudly.
+    if (/\bcode (?:ETARGET|E404)\b/.test(stderr)) return false
+    throw error
   }
 }
 

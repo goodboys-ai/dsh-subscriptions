@@ -171,6 +171,12 @@ function checkVersion(version) {
         compilerOptions: {
           noEmit: true,
           baseUrl: root,
+          // NodeNext subpath resolution falls back to the worktree's own
+          // node_modules when a specifier is not under the temp install, so a
+          // run without the per-version pin may type-check against the
+          // worktree's floor packages. The per-version pin of the gate and
+          // the CI matrix keeps matrix runs authoritative; a standalone
+          // --all or nightly run reads this note as its known limit.
           paths: {
             '@deepseek-ai/*': [join(dir, 'node_modules', '@deepseek-ai', '*')],
           },

@@ -187,7 +187,12 @@ function shippedCode(modules, name) {
   return code
 }
 
-/** Only immediately loaded rows are available before our factory runs. */
+/**
+ * Only immediately loaded rows are available before our factory runs. The
+ * returned composition is every row of the default Web app's patch — the
+ * plugins the host loads in that composition — so a service check can require
+ * its provider to be among them.
+ */
 function clientSurface(modules, table) {
   const patch = readFileSync(
     join(modules, HOST_CONTRACT.webApp, 'cordis.patch.yml'),
@@ -227,7 +232,7 @@ function clientSurface(modules, table) {
       for (const key of registration.modules) table.add(key)
     }
   }
-  return exportsByPackage
+  return { exportsByPackage, composition: rows }
 }
 
 /** Keys of the shell's static module table: `staticModules:<fn>()` returning an object literal. */
@@ -310,7 +315,10 @@ function checkVersion(version) {
     existsSync(join(modules, name)) ? codeOf(name) : undefined
 
   const table = staticModuleKeys(codeOf(HOST_CONTRACT.moduleTable))
-  const clientExports = clientSurface(modules, table)
+  const { exportsByPackage: clientExports, composition } = clientSurface(
+    modules,
+    table,
+  )
   for (const [name, wanted] of Object.entries(HOST_CONTRACT.exports)) {
     const exported = clientExports.get(name)
     for (const symbol of wanted) {
@@ -339,22 +347,38 @@ function checkVersion(version) {
 
   for (const [service, owners] of Object.entries(HOST_CONTRACT.services)) {
     const list = Array.isArray(owners) ? owners : [owners]
+    const ships = (source) =>
+      new RegExp(`super\\(ctx,\\s*${literalPattern(service)}\\)`).test(
+        source,
+      ) ||
+      new RegExp(`ctx\\.provide\\(\\s*${literalPattern(service)}`).test(source)
+    const matched = list.filter((owner) => {
+      const source = maybeCodeOf(owner)
+      return source !== undefined && ships(source)
+    })
     expect(
-      list.some((owner) => {
-        const source = maybeCodeOf(owner)
-        return (
-          source !== undefined &&
-          (new RegExp(`super\\(ctx,\\s*${literalPattern(service)}\\)`).test(
-            source,
-          ) ||
-            new RegExp(`ctx\\.provide\\(\\s*${literalPattern(service)}`).test(
-              source,
-            ))
-        )
-      }),
+      matched.length > 0,
       `service ${service}`,
       `none of ${list.join(', ')} provides or declares a service named "${service}"`,
     )
+    // The first owner instantiates the service on every version, so the
+    // default Web composition must load it — a declaration in a package the
+    // host never loads proves nothing about this host.
+    expect(
+      composition.has(list[0]),
+      `service ${service} provider`,
+      `${list[0]} is not registered by the default Web composition, so nothing instantiates the service`,
+    )
+    // A later owner that matched the declaration must be loaded too, or the
+    // matched declaration says nothing about the host the plugin runs in.
+    for (const owner of matched) {
+      if (owner === list[0]) continue
+      expect(
+        composition.has(owner),
+        `service ${service} declaration owner`,
+        `${owner} declares the service but is not registered by the default Web composition`,
+      )
+    }
   }
 
   // `row` and `dock` are the two host generations' spellings. One build
