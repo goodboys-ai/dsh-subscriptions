@@ -64,10 +64,21 @@ export const HOST_CONTRACT = {
    * Context services the client injects or reads, each with the package that
    * provides it (`ctx.provide("<name>")` or a cordis Service named `<name>`).
    * A service nobody provides leaves the plugin's apply() waiting forever,
-   * with nothing in the console.
+   * with nothing in the console. The first owner instantiates the service on
+   * every version, so the check requires it to ship the service and to be a
+   * row of the default Web composition. A later owner may name the package a
+   * newer host generation moved the declaration to — DSH 0.4 moved
+   * CommandUi's declaration to `dsh-client-commands` while
+   * `dsh-client-ui-commands`' apply still instantiates it through that base
+   * class — and when that later owner is the one shipping the declaration, it
+   * must be a composition row too. The check skips a later owner the version
+   * does not publish.
    */
   services: {
-    commandUi: '@deepseek-ai/dsh-client-ui-commands',
+    commandUi: [
+      '@deepseek-ai/dsh-client-ui-commands',
+      '@deepseek-ai/dsh-client-commands',
+    ],
     connection: '@deepseek-ai/dsh-client-connection',
     locale: '@deepseek-ai/dsh-client-locale',
     modelDirectories: '@deepseek-ai/dsh-client-ui-model-selection',

@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "95526aa2afbd5741ac4b1db89c054d8e71511b1c",
+    "sha": "6032ca286ec43b41847c09c1734cb114cb0e18ef",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-27",
   "entries": [
     {
       "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
@@ -1776,6 +1776,34 @@
       "status": "not-applicable",
       "area": "proxy",
       "reason": "Manual proxy test-connection auth and auto OS-proxy probe generations target the system-proxy implementation this fork does not have. There is no draft route or auto probe to fix here."
+    },
+    {
+      "upstream": "3aef10b10e8f4ae55819f66e7965e8defceccb4f",
+      "subject": "fix(build): keep lib/ in-place for dsh-hmr and document hot reload",
+      "status": "already-covered",
+      "area": "build",
+      "reason": "This fork's `pnpm build` has been `tsc && tsdown` since the package scaffold: it never removed `lib/` before rebuilding, so the dsh-hmr watch loss upstream fixed cannot occur here. The added `clean`/`build:clean` scripts and the hot-reload development guide have no counterpart: this fork has no development guide, and it publishes only from a fresh CI checkout."
+    },
+    {
+      "upstream": "9fd2d1750f20eeac15e7894bb6c57383af4de8b7",
+      "subject": "perf(client): isolate hover state and memoize usage dashboard panels",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Hover-state isolation and panel memoization for the upstream Usage Dashboard (`UsageCharts`, `UsageDashboard`, `ActiveWindowsPanel`, `UsageHeatmap`), none of which this fork carries. It belongs to the pending Usage Dashboard design decision, not to an incremental port."
+    },
+    {
+      "upstream": "12e1b831ca7d54dd949a35844fe9b93546a8c2da",
+      "subject": "chore: admit DSH 0.4.0-rc.1 and build against Cordis 4.3",
+      "status": "not-applicable",
+      "area": "host",
+      "reason": "Upstream admits DSH 0.4.0-rc.1 by widening its enumerated peer ranges and pinning development packages to the newest RC. This fork admits 0.4.0-rc.1 in the same sync under its own bounded-range policy (`>=0.2.2-rc.5 <0.5.0-0`, floor-pinned dev dependencies, cordis `~4.3.0` and schemastery `~3.21.0` listed verbatim), and its `CommandUiContract` import keeps resolving through `dsh-client-ui-commands`'s re-export, so upstream's import move is not needed."
+    },
+    {
+      "upstream": "cd30ca37ab4a2d101c2863280175fd1fa4abb42d",
+      "subject": "feat(client): replace Speed menu with lightning icon toggle",
+      "status": "not-applicable",
+      "area": "ui",
+      "reason": "Replaces upstream's own Speed menu with a lightning-icon toggle in upstream's `SpeedSelect`. This fork's Speed control is its own implementation with its own tests (see the fast-mode decision record), so upstream's menu redesign has no code to land on."
     }
   ]
 }

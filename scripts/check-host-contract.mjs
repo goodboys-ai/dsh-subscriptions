@@ -49,10 +49,26 @@ function contractPackages() {
     HOST_CONTRACT.tokens.package,
     ...Object.keys(HOST_CONTRACT.exports),
     ...Object.values(HOST_CONTRACT.slots),
-    ...Object.values(HOST_CONTRACT.services),
+    ...Object.values(HOST_CONTRACT.services).flatMap((owners) =>
+      Array.isArray(owners) ? owners : [owners],
+    ),
     ...Object.values(HOST_CONTRACT.markers).map((marker) => marker.package),
   ])
   return [...names].sort()
+}
+
+/**
+ * Service owners beyond the first: packages a newer host generation added.
+ * Older versions do not publish them, so their install failure is skipped
+ * rather than reported; the first owner of every service stays required.
+ */
+function alternatePackages() {
+  const alternates = new Set()
+  for (const owners of Object.values(HOST_CONTRACT.services)) {
+    for (const owner of (Array.isArray(owners) ? owners : [owners]).slice(1))
+      alternates.add(owner)
+  }
+  return [...alternates].sort()
 }
 
 /** The check could not run. Every exception other than a finding exits 2. */
@@ -64,9 +80,12 @@ class MissingHostPackage extends Error {}
 /** Install the manifest's packages and the default Web composition. */
 function installHost(version) {
   const dir = join(tmpdir(), 'dsh-host-contract', version)
-  const packages = contractPackages()
+  const alternates = alternatePackages()
+  const packages = contractPackages().filter(
+    (name) => !alternates.includes(name),
+  )
   const marker = join(dir, '.installed')
-  const wanted = `${version}\n${packages.join('\n')}\n`
+  const wanted = `${version}\n${[...packages, ...alternates].join('\n')}\n`
   if (!existsSync(marker) || readFileSync(marker, 'utf8') !== wanted) {
     mkdirSync(dir, { recursive: true })
     console.log(
@@ -105,6 +124,40 @@ function installHost(version) {
         `npm could not install the host packages for DSH ${version}`,
       )
     }
+    // A later-generation owner may not exist at this version. npm reconciles
+    // the whole top-level tree with the requested names, so every retry names
+    // the required packages too; a missing alternate then fails that call
+    // alone and the required set stays installed.
+    for (const name of alternates) {
+      try {
+        execFileSync(
+          'npm',
+          [
+            'install',
+            '--no-save',
+            '--no-audit',
+            '--no-fund',
+            '--no-package-lock',
+            '--ignore-scripts',
+            '--omit=peer',
+            '--legacy-peer-deps',
+            '--prefix',
+            dir,
+            ...[...packages, name].map((pkg) => `${pkg}@${version}`),
+          ],
+          { stdio: ['ignore', 'ignore', 'pipe'] },
+        )
+      } catch (error) {
+        const stderr = error.stderr?.toString() ?? ''
+        // Only a missing package is expected; anything else means the
+        // alternate could not be fetched, so the check did not run.
+        if (!/\bcode (?:ETARGET|E404)\b/.test(stderr)) {
+          throw new SetupFailure(
+            `npm could not install ${name} for DSH ${version}`,
+          )
+        }
+      }
+    }
     writeFileSync(marker, wanted)
   }
   return join(dir, 'node_modules')
@@ -134,7 +187,12 @@ function shippedCode(modules, name) {
   return code
 }
 
-/** Only immediately loaded rows are available before our factory runs. */
+/**
+ * Only immediately loaded rows are available before our factory runs. The
+ * returned composition is every row of the default Web app's patch — the
+ * plugins the host loads in that composition — so a service check can require
+ * its provider to be among them.
+ */
 function clientSurface(modules, table) {
   const patch = readFileSync(
     join(modules, HOST_CONTRACT.webApp, 'cordis.patch.yml'),
@@ -174,7 +232,7 @@ function clientSurface(modules, table) {
       for (const key of registration.modules) table.add(key)
     }
   }
-  return exportsByPackage
+  return { exportsByPackage, composition: rows }
 }
 
 /** Keys of the shell's static module table: `staticModules:<fn>()` returning an object literal. */
@@ -252,9 +310,15 @@ function checkVersion(version) {
     if (!code.has(name)) code.set(name, shippedCode(modules, name))
     return code.get(name)
   }
+  /** Shipped code of a package this version may not ship; undefined when absent. */
+  const maybeCodeOf = (name) =>
+    existsSync(join(modules, name)) ? codeOf(name) : undefined
 
   const table = staticModuleKeys(codeOf(HOST_CONTRACT.moduleTable))
-  const clientExports = clientSurface(modules, table)
+  const { exportsByPackage: clientExports, composition } = clientSurface(
+    modules,
+    table,
+  )
   for (const [name, wanted] of Object.entries(HOST_CONTRACT.exports)) {
     const exported = clientExports.get(name)
     for (const symbol of wanted) {
@@ -281,18 +345,40 @@ function checkVersion(version) {
     )
   }
 
-  for (const [service, owner] of Object.entries(HOST_CONTRACT.services)) {
-    const source = codeOf(owner)
-    expect(
+  for (const [service, owners] of Object.entries(HOST_CONTRACT.services)) {
+    const list = Array.isArray(owners) ? owners : [owners]
+    const ships = (source) =>
       new RegExp(`super\\(ctx,\\s*${literalPattern(service)}\\)`).test(
         source,
       ) ||
-        new RegExp(`ctx\\.provide\\(\\s*${literalPattern(service)}`).test(
-          source,
-        ),
+      new RegExp(`ctx\\.provide\\(\\s*${literalPattern(service)}`).test(source)
+    const matched = list.filter((owner) => {
+      const source = maybeCodeOf(owner)
+      return source !== undefined && ships(source)
+    })
+    expect(
+      matched.length > 0,
       `service ${service}`,
-      `${owner} neither provides nor declares a service named "${service}"`,
+      `none of ${list.join(', ')} provides or declares a service named "${service}"`,
     )
+    // The first owner instantiates the service on every version, so the
+    // default Web composition must load it — a declaration in a package the
+    // host never loads proves nothing about this host.
+    expect(
+      composition.has(list[0]),
+      `service ${service} provider`,
+      `${list[0]} is not registered by the default Web composition, so nothing instantiates the service`,
+    )
+    // A later owner that matched the declaration must be loaded too, or the
+    // matched declaration says nothing about the host the plugin runs in.
+    for (const owner of matched) {
+      if (owner === list[0]) continue
+      expect(
+        composition.has(owner),
+        `service ${service} declaration owner`,
+        `${owner} declares the service but is not registered by the default Web composition`,
+      )
+    }
   }
 
   // `row` and `dock` are the two host generations' spellings. One build
