@@ -204,6 +204,28 @@ function checkCompatibilityDoc(window, expectedRange) {
   const range = parsePeersSentence(text)
   if (range !== expectedRange)
     fail('docs/compatibility.md peers sentence', expectedRange, range)
+  checkStatedRanges(expectedRange)
+}
+
+/**
+ * Every backticked full peer range (`>=… <…-0`) in the README and the
+ * compatibility doc must state the current derived range. The two checked
+ * sentences above are one statement each; this catches the prose
+ * parentheticals that restate the range without a checked sentence shape —
+ * a range that moved in package.json but not in an explanatory aside misleads
+ * a reader's install decision. Upper-bound-only history quotes
+ * (`moved the ceiling to `<0.4.0-0``) do not match the full-range pattern.
+ * @param {string} expectedRange - the range derived from dsh-versions.txt.
+ */
+function checkStatedRanges(expectedRange) {
+  const pattern = /`>=[^`]+ <[^`]+-0`/g
+  for (const rel of ['README.md', 'docs/compatibility.md']) {
+    for (const match of read(rel).matchAll(pattern)) {
+      if (match[0].slice(1, -1) !== expectedRange) {
+        fail(`${rel} stated peer range`, expectedRange, match[0].slice(1, -1))
+      }
+    }
+  }
 }
 
 // --- the plugin's own version, stated twice in docs/compatibility.md -------
