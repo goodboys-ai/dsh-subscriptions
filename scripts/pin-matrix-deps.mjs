@@ -36,6 +36,43 @@ for (const name of Object.keys(dev)) {
   if (name.startsWith('@deepseek-ai/dsh-')) dev[name] = version
 }
 
+/**
+ * Host packages that only some DSH versions publish. `dsh-client-ui-commands`
+ * from 0.4 on re-exports its contract types from `dsh-client-commands` without
+ * declaring a dependency — the host's module table supplies that package at
+ * runtime — so a build pinned to a version that publishes it must also link it
+ * for tsc to resolve the re-export, and a version that does not publish it
+ * must not carry the pin.
+ */
+const COMPANION_PACKAGES = ['dsh-client-commands']
+
+/** Whether the registry publishes one companion at the pinned version. */
+function publishedAt(name, dshVersion) {
+  try {
+    execFileSync(
+      'npm',
+      [
+        'view',
+        `@deepseek-ai/${name}@${dshVersion}`,
+        'version',
+        '--json',
+        '--fetch-retries=2',
+        '--fetch-timeout=15000',
+      ],
+      { stdio: 'ignore', timeout: 90000 },
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+for (const name of COMPANION_PACKAGES) {
+  const scoped = `@deepseek-ai/${name}`
+  if (publishedAt(name, version)) dev[scoped] = version
+  else delete dev[scoped]
+}
+
 // Use the minimum patch the CLI supports. Each host's complete tilde range
 // must be present in the plugin peers, including the middle minor line.
 const host = view('dsh', 'dependencies')
@@ -64,6 +101,6 @@ if (ui.react === '^19.3.1') {
   dev['@types/react-dom'] = '~19.3.0'
 }
 console.log(
-  `DSH ${version}: cordis ${dev['@deepseek-ai/cordis']}, schemastery ${dev['@deepseek-ai/schemastery']}, React ${dev.react}, types ${dev['@types/react']}`,
+  `DSH ${version}: cordis ${dev['@deepseek-ai/cordis']}, schemastery ${dev['@deepseek-ai/schemastery']}, React ${dev.react}, types ${dev['@types/react']}, companions ${COMPANION_PACKAGES.filter((name) => dev[`@deepseek-ai/${name}`] !== undefined).join(', ') || 'none'}`,
 )
 writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`)
