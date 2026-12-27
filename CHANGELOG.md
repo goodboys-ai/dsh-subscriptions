@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0 — 2026-12-27
+
+- **DSH 0.4.0-rc.1 support.** The gated window is now `0.2.2-rc.5`, `0.3.0-rc.5`, and `0.4.0-rc.1`: a fourth minor line arrives, so the oldest line `0.1.7-rc.2` leaves the window and this release drops DSH support, which is why it is a minor. `0.3.0-rc.4` also leaves, because a middle minor line keeps only its newest gated RC. Peers move to `>=0.2.2-rc.5 <0.5.0-0`; `0.4.0-rc.1` declares cordis `~4.3.0` and schemastery `~3.21.0`, which the pin check requires verbatim. Development dependencies are pinned at the new floor `0.2.2-rc.5`.
+- **The host contract accepts a service owner that moved between host generations.** DSH 0.4 moved the `commandUi` service's declaration from `dsh-client-ui-commands` to the new `dsh-client-commands` package, which `dsh-client-ui-commands` still provides through its base class. The manifest names both packages, the check accepts either and skips an owner the version does not ship, and the runtime is unchanged: the plugin still injects `commandUi` and still imports `CommandUiContract` through `dsh-client-ui-commands`'s re-export. This closes the nightly `next-host` finding (issue #94).
+- **Upstream review advanced to `6032ca2` (2026-12-27).** The in-place `lib/` build fix was already this fork's behavior; the usage-dashboard hover memoization stays pending with that dashboard's design; upstream's own 0.4.0 admission and its lightning Speed-menu toggle are not adopted, since this fork versions on its bounded-range policy and its Speed control is its own implementation.
+
 ## v0.7.4 — 2026-12-23
 
 - **DSH 0.3.0-rc.5 support.** The gated window is now `0.1.7-rc.2`, `0.2.2-rc.5`, `0.3.0-rc.4`, and `0.3.0-rc.5`; `0.3.0-rc.3` leaves it because the newest minor line keeps at most two gated RCs. DSH peers remain `>=0.1.7-rc.2 <0.4.0-0`, and the `cordis` and `schemastery` peers are unchanged because `0.3.0-rc.5` declares the same floors as `0.3.0-rc.4`. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.

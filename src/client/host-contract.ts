@@ -64,10 +64,17 @@ export const HOST_CONTRACT = {
    * Context services the client injects or reads, each with the package that
    * provides it (`ctx.provide("<name>")` or a cordis Service named `<name>`).
    * A service nobody provides leaves the plugin's apply() waiting forever,
-   * with nothing in the console.
+   * with nothing in the console. An owner may list the packages of two host
+   * generations: DSH 0.4 moved CommandUi's declaration to
+   * `dsh-client-commands` while `dsh-client-ui-commands` still provides the
+   * service through that base class, so the check accepts either package and
+   * skips a later owner the version does not ship.
    */
   services: {
-    commandUi: '@deepseek-ai/dsh-client-ui-commands',
+    commandUi: [
+      '@deepseek-ai/dsh-client-ui-commands',
+      '@deepseek-ai/dsh-client-commands',
+    ],
     connection: '@deepseek-ai/dsh-client-connection',
     locale: '@deepseek-ai/dsh-client-locale',
     modelDirectories: '@deepseek-ai/dsh-client-ui-model-selection',
