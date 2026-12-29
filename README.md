@@ -78,7 +78,7 @@ This is **display only**. `claimable` is shown as data on a text row, and the pa
 
 ## Install
 
-Current source is tested with DSH `0.2.2-rc.5`, `0.3.0-rc.5`, and `0.4.0-rc.1`. The package's peers admit `>=0.2.2-rc.5 <0.5.0-0`: untested versions inside that range install but are unsupported, and versions outside it need an explicit `dsh plugin allow-version` exemption. `dsh plugin add` checks those ranges with `includePrerelease` semantics, so the admitted set covers every host build from `0.2.2-rc.5` through the whole `0.4.x` line, prereleases included, and blocks the `0.5.0` line. See [docs/compatibility.md](docs/compatibility.md) for the support window and [docs/testing.md](docs/testing.md) for the test layers. With `dsh` available, install the plugin into the web profile from npm:
+Current source is tested with DSH `0.2.2-rc.5`, `0.3.0-rc.5`, `0.4.0-rc.1`, and `0.4.0-rc.2`. The package's peers admit `>=0.2.2-rc.5 <0.5.0-0`: untested versions inside that range install but are unsupported, and versions outside it need an explicit `dsh plugin allow-version` exemption. `dsh plugin add` checks those ranges with `includePrerelease` semantics, so the admitted set covers every host build from `0.2.2-rc.5` through the whole `0.4.x` line, prereleases included, and blocks the `0.5.0` line. See [docs/compatibility.md](docs/compatibility.md) for the support window and [docs/testing.md](docs/testing.md) for the test layers. With `dsh` available, install the plugin into the web profile from npm:
 
 ```sh
 dsh plugin --profile web add dsh-subscriptions
