@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.1 — 2026-12-29
+
+- **DSH 0.4.0-rc.2 support.** The gated window is now `0.2.2-rc.5`, `0.3.0-rc.5`, `0.4.0-rc.1`, and `0.4.0-rc.2`; `0.4.0-rc.1` stays as the newest minor line's transition entry. DSH peers remain `>=0.2.2-rc.5 <0.5.0-0`, and the `cordis` and `schemastery` peers are unchanged because `0.4.0-rc.2` declares the same floors as `0.4.0-rc.1`. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.
+
 ## v0.8.0 — 2026-12-27
 
 - **DSH 0.4.0-rc.1 support.** The gated window is now `0.2.2-rc.5`, `0.3.0-rc.5`, and `0.4.0-rc.1`: a fourth minor line arrives, so the oldest line `0.1.7-rc.2` leaves the window and this release drops DSH support, which is why it is a minor. `0.3.0-rc.4` also leaves, because a middle minor line keeps only its newest gated RC. Peers move to `>=0.2.2-rc.5 <0.5.0-0`; `0.4.0-rc.1` declares cordis `~4.3.0` and schemastery `~3.21.0`, which the pin check requires verbatim. Development dependencies are pinned at the new floor `0.2.2-rc.5`.
