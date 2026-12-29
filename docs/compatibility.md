@@ -33,7 +33,7 @@ Anything outside the window is unsupported. Versions inside the peer range but o
 
 ## Compatibility table
 
-The source targets `0.8.1`, with peers `>=0.2.2-rc.5 <0.5.0-0`. Gate results below were first recorded locally on 2026-09-30 and confirmed by main CI on 2026-10-02; the `0.2.2-rc.5` row was recorded locally on 2026-11-19, the `0.3.0-rc.5` row on 2026-12-23, and the `0.4.0-rc.1` row on 2026-12-27, and the `0.4.0-rc.2` row on 2026-12-29. The CI matrix runs identical gates on pull requests and on pushes to main. A cell becomes ✅ only from a green gate run, never from "it should work".
+The source targets `0.8.1`, with peers `>=0.2.2-rc.5 <0.5.0-0`. Gate results below were first recorded locally on 2026-09-30 and confirmed by main CI on 2026-10-02; the `0.2.2-rc.5` row was recorded locally on 2026-11-19, the `0.3.0-rc.5` row on 2026-12-23, the `0.4.0-rc.1` row on 2026-12-27, and the `0.4.0-rc.2` row on 2026-12-29. The CI matrix runs identical gates on pull requests and on pushes to main. A cell becomes ✅ only from a green gate run, never from "it should work".
 
 | DSH | build | tests | host exports | host contract | boot smoke | host E2E |
 | --- | --- | --- | --- | --- | --- | --- |
