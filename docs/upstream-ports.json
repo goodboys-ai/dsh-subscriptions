@@ -1891,7 +1891,7 @@
       "subject": "fix: isolate pool discovery and cool down catalog failures",
       "status": "ported",
       "area": "models",
-      "forkCommits": ["2907f8a", "5013e76", "df4be22"],
+      "forkCommits": ["2907f8a", "5013e76", "df4be22", "e855ed4"],
       "evidence": {
         "test": "test/models.spec.ts",
         "poolTest": "test/pool.spec.ts",
@@ -1905,11 +1905,11 @@
       "subject": "fix: guard model catalog refreshes against stale completions",
       "status": "ported",
       "area": "models",
-      "forkCommits": ["2907f8a", "5013e76", "df4be22"],
+      "forkCommits": ["2907f8a", "5013e76", "df4be22", "e855ed4"],
       "evidence": {
         "test": "test/models.spec.ts"
       },
-      "reason": "Generation guards ported onto the fork's cache: refresh() records a failure only when the generation is unchanged and no cooldown is active, the success write-back keeps its generation check, finally clears the in-flight slot by identity, and invalidate() accepts {failure, expectedGeneration} so an obsolete fetch cannot drop a newer catalog or re-seed its failure window. discoverOrRetryAuth captures the generation before the first attempt and passes it to the double-401 invalidate, and the auth retry runs INSIDE the cache fetcher (catalog.get(() => discoverOrRetryAuth(...))), which is upstream's own nesting: the retry never re-enters the cache, an invalidation during session(true) cannot be followed by a stale write-back or an erased failure window, and one logical miss is recorded once instead of doubling the window. Earlier fork-only deviations (clearFailureCooldown before the retry and waiter-side discardFailure) were removed after independent review. Transient token-renewal failures are separated from an actual repeated HTTP 401, so they preserve last-known models and never set terminalAuth. The generation bump on upstream's soft expiry is not adopted with soft expiry itself (see 3a19ed3)."
+      "reason": "Generation guards ported onto the fork's cache: refresh() records a failure only when the generation is unchanged and no cooldown is active, the success write-back keeps its generation check, finally clears the in-flight slot by identity, and invalidate() accepts {failure, expectedGeneration} so an obsolete fetch cannot drop a newer catalog or re-seed its failure window. discoverOrRetryAuth captures the generation before the first attempt and passes it to the double-401 invalidate, and the auth retry runs INSIDE the cache fetcher (catalog.get(() => discoverOrRetryAuth(...))), which is upstream's own nesting: the retry never re-enters the cache, an invalidation during session(true) cannot be followed by a stale write-back or an erased failure window, and one logical miss is recorded once instead of doubling the window. Earlier fork-only deviations (clearFailureCooldown before the retry and waiter-side discardFailure) were removed after independent review. Transient token-renewal failures are separated from actual resource HTTP 401s at the initial attempt, confirmation retry, invalidation, and Codex live fallback, so they preserve last-known models and never set terminalAuth; only two actual resource 401s confirm a revoked login. The generation bump on upstream's soft expiry is not adopted with soft expiry itself (see 3a19ed3)."
     }
   ]
 }
