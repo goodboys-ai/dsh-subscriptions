@@ -247,7 +247,7 @@ function makePool(
     families?: Map<string, PoolDefinition>
     tiers?: Record<string, PoolMemberRef[]>
     defaultAccount?: string
-    familiesFn?: () => Promise<Map<string, PoolDefinition>>
+    familiesFn?: (provider?: ProviderId) => Promise<Map<string, PoolDefinition>>
   } = {},
 ): PoolHarness {
   const health = new PoolHealthRegistry()
@@ -557,6 +557,44 @@ test('a tier overriding an account-pool id wins with a single warning', async ()
   assert.equal(
     warnings.filter((message) => message.includes('overrides')).length,
     1,
+  )
+})
+
+test('pool assembly is scoped per provider so a failing sibling cannot block a route', async () => {
+  const reads: (ProviderId | undefined)[] = []
+  const familiesFn = async (
+    provider?: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> => {
+    reads.push(provider)
+    if (provider === 'copilot') throw new Error('copilot discovery is down')
+    return new Map([
+      [
+        'codex/m',
+        { members: [{ provider: 'codex', model: 'm', account: 'a1' }] },
+      ],
+    ])
+  }
+  const { pool } = makePool(
+    { codex: new FakeAdapter(() => serveOk()) },
+    { familiesFn },
+  )
+  assert.equal(await pool.owns('codex', 'm'), true)
+  assert.deepEqual(
+    reads,
+    ['codex'],
+    'only the requested provider is discovered',
+  )
+  // The sibling's discovery failure rejects its own snapshot only.
+  await assert.rejects(
+    () => pool.owns('copilot', 'm'),
+    /copilot discovery is down/,
+  )
+  assert.deepEqual(reads, ['codex', 'copilot'])
+  assert.equal(await pool.owns('codex', 'm'), true)
+  assert.deepEqual(
+    reads,
+    ['codex', 'copilot'],
+    'the codex snapshot survives the sibling failure',
   )
 })
 

@@ -96,6 +96,33 @@ test('latestVsCodeVersion serves the latest stable from the feed, then the cache
   assert.equal(await latestVsCodeVersion(offline), '3.1.4')
 })
 
+test('latestVsCodeVersion cools down feed failures so catalog retries skip the update host', async () => {
+  resetVsCodeVersionCacheForTests()
+  const originalNow = Date.now
+  let now = 30_000_000
+  Date.now = () => now
+  try {
+    let calls = 0
+    const failing: FetchFn = () => {
+      calls += 1
+      return Promise.reject(new Error('offline'))
+    }
+    assert.equal(
+      await latestVsCodeVersion(failing, true),
+      FALLBACK_VSCODE_VERSION,
+    )
+    assert.equal(calls, 1)
+    assert.equal(await latestVsCodeVersion(failing), FALLBACK_VSCODE_VERSION)
+    assert.equal(calls, 1, 'the failure cooldown suppresses unforced retries')
+    now += 5 * 60_000
+    assert.equal(await latestVsCodeVersion(failing), FALLBACK_VSCODE_VERSION)
+    assert.equal(calls, 2)
+  } finally {
+    Date.now = originalNow
+    resetVsCodeVersionCacheForTests()
+  }
+})
+
 test('latestVsCodeVersion serves the stale cache when a forced refresh fails', async () => {
   resetVsCodeVersionCacheForTests()
   const { fetchFn } = fakeFetch({

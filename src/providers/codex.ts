@@ -48,6 +48,7 @@ import {
   ModelCatalogCache,
   discoverAcrossAccounts,
   discoverOrRetryAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isDiscoveryAuthFailure,
   isMissingOrInvalidCredential,
@@ -1156,6 +1157,11 @@ export class CodexAdapter extends LlmAdapter {
       // working account to the built-in catalog, which lags the backend by
       // generations: the last successful discovery is the truthful answer.
       const known = catalog.lastKnown()
+      if (isCatalogCooldown(error)) {
+        return known !== undefined
+          ? this.listed(provider, known)
+          : this.staticModels(provider)
+      }
       if (known !== undefined) {
         this.options.onWarn?.(
           `codex model discovery failed; using the last discovered catalog (${errorChain(error)})`,

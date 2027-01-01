@@ -40,6 +40,7 @@ import {
   ModelCatalogCache,
   discoverAcrossAccounts,
   discoverOrRetryAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
   parseProviderJson,
@@ -955,6 +956,11 @@ export class GrokAdapter extends LlmAdapter {
       )
     } catch (error: unknown) {
       if (isDiscoveryAborted(error, signal)) throw error
+      if (isCatalogCooldown(error)) {
+        const known = catalog.lastKnown()
+        if (known !== undefined) return this.listed(provider, known)
+        return this.staticModels(provider)
+      }
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []

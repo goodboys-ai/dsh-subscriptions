@@ -52,6 +52,7 @@ import {
   ModelCatalogCache,
   discoverAcrossAccounts,
   discoverOrRetryAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
   parseProviderJson,
@@ -1251,6 +1252,21 @@ export class ClaudeAdapter extends LlmAdapter {
       }))
     } catch (error: unknown) {
       if (isDiscoveryAborted(error, signal)) throw error
+      if (isCatalogCooldown(error)) {
+        // A cached discovery miss must not re-warn on every pool rebuild:
+        // fall back to the last discovered catalog (or the built-in one)
+        // without emitting another warning for the same outage.
+        const known = catalog.lastKnown()
+        if (known !== undefined) {
+          return known.map((model) => ({
+            provider,
+            id: model.id,
+            name: model.name,
+            inputModalities: CLAUDE_MODALITIES,
+          }))
+        }
+        return this.staticModels(provider)
+      }
       if (isMissingOrInvalidCredential(error)) return []
       this.options.onWarn?.(
         `claude model discovery failed; using the built-in catalog (${errorChain(error)})`,

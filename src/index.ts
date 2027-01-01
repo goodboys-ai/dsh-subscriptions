@@ -1605,29 +1605,38 @@ export function apply(ctx: Context, config: Config): void {
     }
     poolHealth = new PoolHealthRegistry()
     poolUsage = new PoolUsageTracker(fetcherFor)
-    const families = async (): Promise<Map<string, PoolDefinition>> => {
+    const families = async (
+      provider?: ProviderId,
+    ): Promise<Map<string, PoolDefinition>> => {
       const pools = new Map<string, PoolDefinition>()
       if (autoAccounts) {
         // Discover each account's catalog separately: a model only pools the
         // accounts that actually list it (Plus is not asked to serve Pro-only
         // models). A hang or discovery failure sits that account out.
         const sources: Parameters<typeof buildAccountPools>[0] = {}
+        // Scope by provider when the pool asks for one route, so a slow
+        // sibling cannot delay unrelated owns/prepareCall/stream hot paths.
+        const entries =
+          provider === undefined
+            ? [...adapters]
+            : adapters.has(provider)
+              ? [[provider, adapters.get(provider)!] as const]
+              : []
         await Promise.all(
-          [...adapters].map(async ([provider, adapter]) => {
+          entries.map(async ([route, adapter]) => {
             try {
               const accounts = (
-                (await accountTokens.get(provider)?.list()) ?? []
+                (await accountTokens.get(route)?.list()) ?? []
               ).map((entry) => entry.key)
               if (accounts.length === 0) return
               const catalogs = (
                 await Promise.all(
                   accounts.map(async (account) => {
                     const models = await withTimeout(
-                      (signal) =>
-                        adapter.listOwnModels(provider, account, signal),
+                      (signal) => adapter.listOwnModels(route, account, signal),
                       POOL_USAGE_TIMEOUT_MS,
                     )
-                    const settings = preferences.get(provider).accounts
+                    const settings = preferences.get(route).accounts
                     const policy =
                       settings && Object.hasOwn(settings, account)
                         ? settings[account]
@@ -1643,7 +1652,7 @@ export function apply(ctx: Context, config: Config): void {
                   }),
                 )
               ).filter((entry) => entry !== undefined)
-              if (catalogs.length > 0) sources[provider] = { catalogs }
+              if (catalogs.length > 0) sources[route] = { catalogs }
             } catch {
               // Discovery failures are already reported by the owning adapter.
             }
@@ -1655,6 +1664,7 @@ export function apply(ctx: Context, config: Config): void {
       for (const [id, members] of Object.entries(poolConfig?.families ?? {})) {
         if (members.length === 0) continue
         const owner = members[0].provider
+        if (provider !== undefined && owner !== provider) continue
         const kept = members.filter((member) => member.provider === owner)
         if (kept.length < members.length) {
           onWarn(
