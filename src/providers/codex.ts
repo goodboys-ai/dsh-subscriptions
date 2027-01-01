@@ -47,6 +47,7 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
+  CatalogCooldownError,
   discoverOrRetryAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
@@ -1127,16 +1128,21 @@ export class CodexAdapter extends LlmAdapter {
       // The fetcher runs only on a cache miss, and resolves the session
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
-      const discovered = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const discovered = await catalog.get(() =>
+        discoverOrRetryAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+        ),
       )
       return this.listed(provider, discovered)
     } catch (error: unknown) {
       // A cancelled discovery must not fall back to the static catalog — the
       // caller (pool assembly) treats abort as "this account sits out".
-      if (isDiscoveryAborted(error, signal)) throw error
+      if (isDiscoveryAborted(error, signal)) {
+        catalog.discardFailure(error)
+        throw error
+      }
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
@@ -1151,6 +1157,13 @@ export class CodexAdapter extends LlmAdapter {
         this.options.onWarn?.(
           `codex rejected the login of ${who}; hiding its models until it logs in again (${errorChain(error)})`,
         )
+        return []
+      }
+      // A cached miss whose cause is a double 401 is the same revoked login:
+      // keep hiding this account's models (silently, since the first failure
+      // already warned) instead of resurrecting the built-in route on the
+      // next poll.
+      if (error instanceof CatalogCooldownError && error.terminalAuth) {
         return []
       }
       // A transient failure (network, 5xx, timeout) must not demote a

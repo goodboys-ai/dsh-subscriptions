@@ -152,21 +152,24 @@ export class PoolAdapter extends LlmAdapter {
     const cached = this.poolsCache.get(provider)
     if (cached !== undefined && Date.now() - cached.at < POOLS_CACHE_TTL_MS)
       return cached.pools
+    const inflight = this.poolsInflight.get(provider)
+    if (inflight !== undefined) return inflight
     const gen = this.generation
-    this.poolsInflight.set(
-      provider,
-      this.poolsInflight.get(provider) ??
-        this.assemblePools(provider)
-          .then((pools) => {
-            if (this.generation === gen)
-              this.poolsCache.set(provider, { at: Date.now(), pools })
-            return pools
-          })
-          .finally(() => {
-            this.poolsInflight.delete(provider)
-          }),
-    )
-    return this.poolsInflight.get(provider)!
+    const pending = this.assemblePools(provider)
+      .then((pools) => {
+        if (this.generation === gen)
+          this.poolsCache.set(provider, { at: Date.now(), pools })
+        return pools
+      })
+      .finally(() => {
+        // Only clear our own slot: an invalidate may have replaced it with a
+        // newer assembly, which a stale settlement must not detach (a third
+        // read would otherwise start a duplicate assembly).
+        if (this.poolsInflight.get(provider) === pending)
+          this.poolsInflight.delete(provider)
+      })
+    this.poolsInflight.set(provider, pending)
+    return pending
   }
 
   /** Recompute one provider's pools (account pools merged with extra tiers). */

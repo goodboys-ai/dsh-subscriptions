@@ -549,10 +549,17 @@ test('listModels advertises the stored allowlist even when discovery lists more'
 })
 
 test('listModels hides the route when the key is rejected', async () => {
-  const denied: FetchFn = (async () =>
-    new Response('', { status: 401 })) as FetchFn
+  let calls = 0
+  const denied: FetchFn = (async () => {
+    calls += 1
+    return new Response('', { status: 401 })
+  }) as FetchFn
   const adapter = makeAdapter({ apiKey: async () => 'bad', fetchFn: denied })
   assert.deepEqual(await adapter.listModels(OLLAMA_CLOUD_ROUTE), [])
+  // A cached miss must not resurrect the route either, and a lone 401 stays
+  // immediately retryable rather than cooling the provider down.
+  assert.deepEqual(await adapter.listModels(OLLAMA_CLOUD_ROUTE), [])
+  assert.equal(calls > 0, true)
 })
 
 test('a 403 falls back to the stored catalog instead of hiding the route', async () => {

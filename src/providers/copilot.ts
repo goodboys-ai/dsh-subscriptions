@@ -214,6 +214,7 @@ export async function latestVsCodeVersion(
 export function resetVsCodeVersionCacheForTests(): void {
   vscodeVersionCache = undefined
   vscodeVersionInflight = undefined
+  vscodeVersionFailureAt = undefined
 }
 
 /**
@@ -451,7 +452,17 @@ export async function fetchCopilotModels(
     headers: {
       authorization: `Bearer ${session.accessToken}`,
       accept: 'application/json',
-      ...copilotHeaders(false, await latestVsCodeVersion(fetchFn)),
+      ...copilotHeaders(
+        false,
+        // The feed resolve is module-level and coalesced across callers, so a
+        // single caller's signal must not cancel it for everyone; bound it by
+        // a timeout instead, which still lets discovery fail over in time.
+        await latestVsCodeVersion(
+          fetchFn,
+          false,
+          AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+        ),
+      ),
     },
     ...(signal === undefined ? {} : { signal }),
   })
@@ -1336,10 +1347,12 @@ export class CopilotAdapter extends LlmAdapter {
       // The fetcher runs only on a cache miss, and resolves the session
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
-      const discovered = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const discovered = await catalog.get(() =>
+        discoverOrRetryAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+        ),
       )
       return discovered.map((model) => ({
         provider,
@@ -1353,30 +1366,36 @@ export class CopilotAdapter extends LlmAdapter {
           : { inputModalities: model.inputModalities }),
       }))
     } catch (error: unknown) {
-      if (isDiscoveryAborted(error, signal)) throw error
-      if (isCatalogCooldown(error)) {
-        const known = catalog.lastKnown()
-        if (known !== undefined) {
-          return known.map((model) => ({
-            provider,
-            id: model.id,
-            name: model.name,
-            ...(model.description === undefined
-              ? {}
-              : { description: model.description }),
-            ...(model.inputModalities === undefined
-              ? {}
-              : { inputModalities: model.inputModalities }),
-          }))
-        }
-        return this.staticModels(provider)
+      if (isDiscoveryAborted(error, signal)) {
+        catalog.discardFailure(error)
+        throw error
       }
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `copilot model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses share one fallback so consecutive reads agree;
+      // only the fresh failure warns.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `copilot model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `copilot model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) {
+        return known.map((model) => ({
+          provider,
+          id: model.id,
+          name: model.name,
+          ...(model.description === undefined
+            ? {}
+            : { description: model.description }),
+          ...(model.inputModalities === undefined
+            ? {}
+            : { inputModalities: model.inputModalities }),
+        }))
+      }
       return this.staticModels(provider)
     }
   }

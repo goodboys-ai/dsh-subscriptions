@@ -1239,10 +1239,12 @@ export class ClaudeAdapter extends LlmAdapter {
     if (!this.options.discovery) return this.staticModels(provider)
     const catalog = await this.catalogFor(account)
     try {
-      const models = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const models = await catalog.get(() =>
+        discoverOrRetryAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+        ),
       )
       return models.map((model) => ({
         provider,
@@ -1251,26 +1253,31 @@ export class ClaudeAdapter extends LlmAdapter {
         inputModalities: CLAUDE_MODALITIES,
       }))
     } catch (error: unknown) {
-      if (isDiscoveryAborted(error, signal)) throw error
-      if (isCatalogCooldown(error)) {
-        // A cached discovery miss must not re-warn on every pool rebuild:
-        // fall back to the last discovered catalog (or the built-in one)
-        // without emitting another warning for the same outage.
-        const known = catalog.lastKnown()
-        if (known !== undefined) {
-          return known.map((model) => ({
-            provider,
-            id: model.id,
-            name: model.name,
-            inputModalities: CLAUDE_MODALITIES,
-          }))
-        }
-        return this.staticModels(provider)
+      if (isDiscoveryAborted(error, signal)) {
+        catalog.discardFailure(error)
+        throw error
       }
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `claude model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses fall back the same way, so two reads of one
+      // picker cannot disagree about the rows: last-known models first, the
+      // built-in catalog only when nothing was ever discovered. Only the
+      // fresh failure warns; a cached miss must not re-warn on every poll.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `claude model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `claude model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) {
+        return known.map((model) => ({
+          provider,
+          id: model.id,
+          name: model.name,
+          inputModalities: CLAUDE_MODALITIES,
+        }))
+      }
       return this.staticModels(provider)
     }
   }

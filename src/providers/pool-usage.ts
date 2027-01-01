@@ -396,7 +396,13 @@ export class PoolUsageTracker {
             return snapshot
           },
           (error: unknown) => {
-            if (isMissingOrInvalidCredential(error))
+            // Only the request that still owns the in-flight slot may clear
+            // the rate-limit marker: a stale rejection must not delete the
+            // marker a newer forced refresh just recorded.
+            if (
+              isMissingOrInvalidCredential(error) &&
+              this.inflight.get(key) === pending
+            )
               this.lastLimitedForceAt.delete(key)
             if (
               !isMissingOrInvalidCredential(error) &&

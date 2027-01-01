@@ -117,6 +117,13 @@ test('latestVsCodeVersion cools down feed failures so catalog retries skip the u
     now += 5 * 60_000
     assert.equal(await latestVsCodeVersion(failing), FALLBACK_VSCODE_VERSION)
     assert.equal(calls, 2)
+    // The test reset clears the failure window as well: a healthy unforced
+    // call right after it really fetches instead of serving the fallback.
+    resetVsCodeVersionCacheForTests()
+    const { fetchFn } = fakeFetch({
+      [VSCODE_RELEASES_URL]: { payload: ['3.1.4'] },
+    })
+    assert.equal(await latestVsCodeVersion(fetchFn), '3.1.4')
   } finally {
     Date.now = originalNow
     resetVsCodeVersionCacheForTests()

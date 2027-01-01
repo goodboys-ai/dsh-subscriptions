@@ -23,6 +23,8 @@ import type {
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import {
+  CatalogCooldownError,
+  isCatalogCooldown,
   DISCOVERY_TIMEOUT_MS,
   effortDisplayName,
   httpLlmError,
@@ -682,13 +684,18 @@ export class OllamaAdapter extends LlmAdapter {
       })
     } catch (error: unknown) {
       if (isDiscoveryAborted(error)) throw error
-      // Keys are stateless, so any other failure falls back to the stored
-      // catalog; a 401 instead hides the route like a logout.
-      if (isMissingOrInvalidCredential(error) || isUnauthorized(error))
+      // A cached discovery miss keeps the classification of the failure that
+      // caused it: a 401 still hides the route like a logout, and any other
+      // cached miss falls back to the stored catalog without re-warning on
+      // every poll.
+      const cause = error instanceof CatalogCooldownError ? error.cause : error
+      if (isMissingOrInvalidCredential(cause) || isUnauthorized(cause))
         return []
-      this.options.onWarn?.(
-        `ollama-cloud model discovery failed; using the stored catalog (${errorChain(error)})`,
-      )
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          `ollama-cloud model discovery failed; using the stored catalog (${errorChain(error)})`,
+        )
+      }
       return this.staticList(provider, catalog)
     }
   }

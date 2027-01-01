@@ -1699,35 +1699,59 @@ function settle(): Promise<void> {
 test('ModelCatalogCache serves the last-known catalog while a refresh runs or fails', async () => {
   // ttlMs 0 makes every entry instantly stale, so each resolve exercises the
   // stale-while-revalidate path.
-  const cache = new ModelCatalogCache(undefined, 0)
-  const first = await cache.resolve(() =>
-    Promise.resolve([{ id: 'a', name: 'A' }]),
-  )
-  assert.deepEqual(
-    first?.map((model) => model.id),
-    ['a'],
-  )
-  // A stale entry answers immediately even when the background refresh fails.
-  const second = await cache.resolve(() => Promise.reject(new Error('offline')))
-  assert.deepEqual(
-    second?.map((model) => model.id),
-    ['a'],
-  )
-  await settle()
-  // A successful background refresh serves the NEXT resolve.
-  const third = await cache.resolve(() =>
-    Promise.resolve([{ id: 'b', name: 'B' }]),
-  )
-  assert.deepEqual(
-    third?.map((model) => model.id),
-    ['a'],
-  )
-  await settle()
-  const fourth = await cache.resolve(() => Promise.reject(new Error('unused')))
-  assert.deepEqual(
-    fourth?.map((model) => model.id),
-    ['b'],
-  )
+  const originalNow = Date.now
+  let now = 40_000_000
+  Date.now = () => now
+  try {
+    const cache = new ModelCatalogCache(undefined, 0)
+    let calls = 0
+    const counting = <T>(value: T): Promise<T> => {
+      calls += 1
+      return Promise.resolve(value)
+    }
+    const failing = (message: string): Promise<never> => {
+      calls += 1
+      return Promise.reject(new Error(message))
+    }
+    const first = await cache.resolve(() => counting([{ id: 'a', name: 'A' }]))
+    assert.deepEqual(
+      first?.map((model) => model.id),
+      ['a'],
+    )
+    // A stale entry answers immediately even when the background refresh fails.
+    const second = await cache.resolve(() => failing('offline'))
+    assert.deepEqual(
+      second?.map((model) => model.id),
+      ['a'],
+    )
+    await settle()
+    assert.equal(calls, 2)
+    // That failure opened a cooldown: warm resolves keep answering last-known
+    // models without starting another fetch until the window expires.
+    const during = await cache.resolve(() => counting([{ id: 'x', name: 'X' }]))
+    assert.deepEqual(
+      during?.map((model) => model.id),
+      ['a'],
+    )
+    await settle()
+    assert.equal(calls, 2, 'no background refetch during the failure cooldown')
+    // Past the window a successful background refresh serves the NEXT resolve.
+    now += CATALOG_FAILURE_COOLDOWN_MIN_MS
+    const third = await cache.resolve(() => counting([{ id: 'b', name: 'B' }]))
+    assert.deepEqual(
+      third?.map((model) => model.id),
+      ['a'],
+    )
+    await settle()
+    assert.equal(calls, 3)
+    const fourth = await cache.resolve(() => failing('unused'))
+    assert.deepEqual(
+      fourth?.map((model) => model.id),
+      ['b'],
+    )
+  } finally {
+    Date.now = originalNow
+  }
 })
 
 test('ModelCatalogCache resolve on a cold cache without persistence awaits one fetch', async () => {
@@ -1897,32 +1921,87 @@ test('ModelCatalogCache resolve serves undefined during a cold failure cooldown 
   )
 })
 
-test('ModelCatalogCache clearFailureCooldown retries without dropping last-known models', async () => {
-  // TTL 0: every read refetches, so a transport failure lands on a warm cache.
+test('ModelCatalogCache resolve serves last-known models without refetching during a failure cooldown', async () => {
+  // TTL 0: every get() refetches, so a warm cache can still fail a refresh.
   const cache = new ModelCatalogCache(undefined, 0)
-  await cache.get(async () => [{ id: 'last-known', name: 'Last Known' }])
-  const generation = cache.currentGeneration
+  let calls = 0
+  const count = <T>(models: T): Promise<T> => {
+    calls += 1
+    return Promise.resolve(models)
+  }
+  await cache.get(() => count([{ id: 'last-known', name: 'Last Known' }]))
   await assert.rejects(
-    () => cache.get(() => Promise.reject(new Error('offline'))),
-    /offline/,
+    () =>
+      cache.get(() => {
+        calls += 1
+        return Promise.reject(
+          new OAuthEndpointError('slow down', 429, 'rate_limited', 60_000),
+        )
+      }),
+    /slow down/,
   )
-  assert.equal(cache.failureCooldownActive(), true)
+  const before = calls
+  const failing = (): Promise<never> => {
+    calls += 1
+    return Promise.reject(new Error('must not be called during the cooldown'))
+  }
+  // A warm resolve must not start a background refetch on every call while
+  // the failure window is active: that would defeat the negative cache.
   assert.deepEqual(
-    cache.lastKnown()?.map((model) => model.id),
+    (await cache.resolve(failing))?.map((model) => model.id),
     ['last-known'],
   )
-  await assert.rejects(
-    () => cache.get(() => Promise.resolve([{ id: 'never', name: 'Never' }])),
-    CatalogCooldownError,
+  await settle()
+  assert.deepEqual(
+    (await cache.resolve(failing))?.map((model) => model.id),
+    ['last-known'],
   )
-  cache.clearFailureCooldown()
+  await settle()
+  assert.equal(calls, before)
+})
+
+test('ModelCatalogCache leaves an unconfirmed single 401 immediately retryable', async () => {
+  // A lone 401 usually means an expired token, not a revoked login. Caching it
+  // would stop the refresh-aware path from renewing that token, so it must not
+  // enter the negative cache — only a double 401 (via invalidate) does.
+  const cache = new ModelCatalogCache()
+  let calls = 0
+  await assert.rejects(() =>
+    cache.get(() => {
+      calls += 1
+      return Promise.reject(new OAuthEndpointError('expired', 401))
+    }),
+  )
   assert.equal(cache.failureCooldownActive(), false)
-  assert.equal(
-    cache.currentGeneration,
-    generation,
-    'clearing the cooldown must not invalidate the catalog',
+  const models = await cache.get(async () => {
+    calls += 1
+    return [{ id: 'fresh', name: 'Fresh' }]
+  })
+  assert.equal(calls, 2)
+  assert.deepEqual(
+    models.map((model) => model.id),
+    ['fresh'],
   )
-  const models = await cache.get(async () => [{ id: 'fresh', name: 'Fresh' }])
+})
+
+test('ModelCatalogCache discardFailure un-records only the failure this call caused', async () => {
+  const cache = new ModelCatalogCache()
+  // A custom abort reason is not named AbortError, so the fetch itself is
+  // recorded as a transport miss; the caller's cancellation then discards
+  // exactly that record instead of cooling down a healthy provider.
+  const reason = new Error('view closed')
+  await assert.rejects(() => cache.get(() => Promise.reject(reason)))
+  assert.equal(cache.failureCooldownActive(), true)
+  cache.discardFailure(new Error('a different failure'))
+  assert.equal(cache.failureCooldownActive(), true, 'another failure stays')
+  cache.discardFailure(reason)
+  assert.equal(cache.failureCooldownActive(), false)
+  let reads = 0
+  const models = await cache.get(async () => {
+    reads += 1
+    return [{ id: 'fresh', name: 'Fresh' }]
+  })
+  assert.equal(reads, 1)
   assert.deepEqual(
     models.map((model) => model.id),
     ['fresh'],
@@ -2015,23 +2094,24 @@ test('ModelCatalogCache invalidate with a stale generation cannot clear a newer 
   assert.equal(cache.lastKnown(), undefined)
 })
 
-test('discoverOrRetryAuth retries a 401 after a forced refresh despite the seeded cooldown', async () => {
+test('discoverOrRetryAuth retries a 401 after a forced refresh inside the cache fetcher', async () => {
   const cache = new ModelCatalogCache()
   let reads = 0
   let forced = 0
-  const models = await discoverOrRetryAuth(
-    (force) => {
-      if (force) forced += 1
-      return Promise.resolve({})
-    },
-    cache,
-    () =>
-      cache.get(() => {
+  const models = await cache.get(() =>
+    discoverOrRetryAuth(
+      (force) => {
+        if (force) forced += 1
+        return Promise.resolve({})
+      },
+      cache,
+      () => {
         reads += 1
         return reads === 1
           ? Promise.reject(new OAuthEndpointError('expired', 401))
           : Promise.resolve([{ id: 'fresh', name: 'Fresh' }])
-      }),
+      },
+    ),
   )
   assert.equal(reads, 2, 'the explicit token-refresh retry must re-fetch')
   assert.equal(forced, 1)
@@ -2042,31 +2122,88 @@ test('discoverOrRetryAuth retries a 401 after a forced refresh despite the seede
   assert.equal(cache.failureCooldownActive(), false)
 })
 
-test('discoverOrRetryAuth seeds the failure cooldown when the 401 survives a forced refresh', async () => {
+test('discoverOrRetryAuth seeds one terminal failure window when the 401 survives a forced refresh', async () => {
   // TTL 0 so the warm entry is stale and the discovery really refetches.
   const cache = new ModelCatalogCache(undefined, 0)
   await cache.get(async () => [{ id: 'cached', name: 'Cached' }])
   let reads = 0
   await assert.rejects(
-    discoverOrRetryAuth(
-      () => Promise.resolve({}),
-      cache,
-      () =>
-        cache.get(() => {
+    cache.get(() =>
+      discoverOrRetryAuth(
+        () => Promise.resolve({}),
+        cache,
+        () => {
           reads += 1
           return Promise.reject(new OAuthEndpointError('revoked', 401))
-        }),
+        },
+      ),
     ),
     /revoked/,
   )
+  assert.equal(reads, 2, 'one attempt and one forced-refresh retry')
   assert.equal(cache.lastKnown(), undefined, 'the revoked catalog is dropped')
   assert.equal(cache.failureCooldownActive(), true)
+  // The logical miss is recorded once: the invalidate bumps the generation, so
+  // the refresh's own failure recording skips it instead of doubling the delay.
+  assert.equal(
+    cache.failureCooldownActive(Date.now() + CATALOG_FAILURE_COOLDOWN_MIN_MS),
+    false,
+    'the window is the minimum cooldown, not a doubled one',
+  )
   const before = reads
   await assert.rejects(
     () => cache.get(async () => [{ id: 'never', name: 'Never' }]),
-    CatalogCooldownError,
+    (error: unknown) =>
+      error instanceof CatalogCooldownError && error.terminalAuth,
   )
   assert.equal(reads, before, 'the double-401 cooldown suppresses a re-fetch')
+})
+
+test('discoverOrRetryAuth cannot write back or erase a newer failure window after an invalidation during the forced refresh', async () => {
+  const cache = new ModelCatalogCache(undefined, 0)
+  let releaseSession!: () => void
+  const gate = new Promise<void>((resolve) => {
+    releaseSession = resolve
+  })
+  let reads = 0
+  const pending = cache.get(() =>
+    discoverOrRetryAuth(
+      (force) => (force ? gate : Promise.resolve({})),
+      cache,
+      () => {
+        reads += 1
+        return reads === 1
+          ? Promise.reject(new OAuthEndpointError('expired', 401))
+          : Promise.resolve([{ id: 'old-account', name: 'Old account' }])
+      },
+    ),
+  )
+  await settle()
+  assert.equal(reads, 1)
+  // While the token refresh is paused, the account changes: the catalog is
+  // invalidated and a newer request records its own failure window.
+  cache.invalidate()
+  cache.invalidate({
+    failure: new OAuthEndpointError('slow down', 429, 'rate_limited', 60_000),
+  })
+  assert.equal(cache.failureCooldownActive(), true)
+  releaseSession()
+  const models = await pending
+  assert.deepEqual(
+    models.map((model) => model.id),
+    ['old-account'],
+    'the caller still gets its own result',
+  )
+  assert.equal(
+    cache.lastKnown(),
+    undefined,
+    'the obsolete fetch must not write into the newer generation',
+  )
+  assert.equal(
+    cache.failureCooldownActive(),
+    true,
+    'the newer failure window is not erased by the old retry',
+  )
 })
 
 test('ModelCatalogCache invalidate drops in-flight work so it cannot write back', async () => {
@@ -3085,6 +3222,76 @@ test('codex hides an account whose token is rejected again after a forced refres
     undefined,
     'the invalidated catalog is dropped from disk too',
   )
+  assert.equal(await adapter.lastKnownOwnModels('codex', 'acct'), undefined)
+})
+
+test('claude listModels uses one fallback for fresh and cached discovery failures', async () => {
+  const warnings: string[] = []
+  const { fetchFn, calls } = fakeFetch({ error: 'boom' }, 500)
+  const adapter = new ClaudeAdapter({
+    models: STATIC_CLAUDE,
+    streamIdleTimeoutMs: 1000,
+    tokens: memoryTokens(claudeSession),
+    discovery: true,
+    fetchFn,
+    catalogStore: memoryCatalogStore({
+      at: 1,
+      models: [{ id: 'prior', name: 'Prior' }],
+    }),
+    onWarn: (message) => {
+      warnings.push(message)
+    },
+  })
+  // A live failure keeps the last discovered catalog instead of demoting the
+  // account to the built-in rows, and the cached miss that follows it must
+  // present exactly the same rows — otherwise the picker and pool membership
+  // disagree within one outage.
+  const first = await adapter.listOwnModels('claude', 'acct')
+  assert.deepEqual(
+    first.map((model) => model.id),
+    ['prior'],
+  )
+  const second = await adapter.listOwnModels('claude', 'acct')
+  assert.deepEqual(
+    second.map((model) => model.id),
+    ['prior'],
+  )
+  assert.equal(warnings.length, 1, 'only the live failure warns')
+  assert.match(warnings[0], /last discovered catalog/)
+  assert.equal(calls(), 1, 'the cached miss does not refetch')
+})
+
+test('codex keeps hiding a revoked login while its failure cooldown is active', async () => {
+  // A double 401 drops the catalog and seeds the failure cooldown. The next
+  // poll gets the cached miss, not a fresh 401: it must still hide the
+  // account instead of resurrecting the built-in route for a dead login.
+  const warnings: string[] = []
+  const { fetchFn, calls } = fakeFetch(
+    { error: { code: 'token_revoked' } },
+    401,
+  )
+  const adapter = new CodexAdapter({
+    models: STATIC_CODEX,
+    streamIdleTimeoutMs: 1000,
+    tokens: memoryTokens(codexSession),
+    discovery: true,
+    fetchFn,
+    catalogStore: memoryCatalogStore(STALE_CODEX_SNAPSHOT),
+    onWarn: (message) => {
+      warnings.push(message)
+    },
+  })
+  assert.deepEqual(await adapter.listOwnModels('codex', 'acct'), [])
+  const fetches = calls()
+  assert.equal(warnings.length, 1)
+  assert.deepEqual(
+    await adapter.listOwnModels('codex', 'acct'),
+    [],
+    'a cached double-401 miss must keep hiding the revoked account',
+  )
+  assert.deepEqual(await adapter.listOwnModels('codex'), [])
+  assert.equal(calls(), fetches, 'the cooldown suppresses another fetch')
+  assert.equal(warnings.length, 1, 'the cached miss must not re-warn')
   assert.equal(await adapter.lastKnownOwnModels('codex', 'acct'), undefined)
 })
 
