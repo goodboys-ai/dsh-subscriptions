@@ -559,18 +559,27 @@ test('listModels hides the route when the key is rejected', async () => {
   // A cached miss must not resurrect the route either, and a lone 401 stays
   // immediately retryable rather than cooling the provider down.
   assert.deepEqual(await adapter.listModels(OLLAMA_CLOUD_ROUTE), [])
-  assert.equal(calls > 0, true)
+  assert.equal(calls, 2, 'a lone 401 stays immediately retryable')
 })
 
 test('a 403 falls back to the stored catalog instead of hiding the route', async () => {
-  const forbidden: FetchFn = (async () =>
-    new Response('', { status: 403 })) as FetchFn
+  let calls = 0
+  const forbidden: FetchFn = (async () => {
+    calls += 1
+    return new Response('', { status: 403 })
+  }) as FetchFn
   const adapter = makeAdapter({ fetchFn: forbidden })
   const models = await adapter.listModels(OLLAMA_CLOUD_ROUTE)
   assert.deepEqual(
     models.map((model) => model.id),
     ['deepseek-v4.1-flash:cloud', 'glm-5.3:cloud', 'glm-5.3-flash:cloud'],
   )
+  const cached = await adapter.listModels(OLLAMA_CLOUD_ROUTE)
+  assert.deepEqual(
+    cached.map((model) => model.id),
+    ['deepseek-v4.1-flash:cloud', 'glm-5.3:cloud', 'glm-5.3-flash:cloud'],
+  )
+  assert.equal(calls, 1, 'a transient scope denial cools down repeated polls')
 })
 
 test('discovery enriches capabilities but keeps the stored display name', async () => {

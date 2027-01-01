@@ -34,6 +34,7 @@ import {
   mapFetchFailure,
   ModelCatalogCache,
   readBoundedJson,
+  withCallerCancellation,
   withTimeout,
 } from './common.js'
 import type { DiscoveredModel, FetchFn } from './common.js'
@@ -645,12 +646,16 @@ export class OllamaAdapter extends LlmAdapter {
       const discovered = await withTimeout(
         (signal) =>
           this.catalogCache.get(() =>
-            fetchOllamaModels({
-              baseURL: this.options.baseURL(),
-              apiKey,
-              fetchFn: this.options.fetchFn,
+            withCallerCancellation(
+              () =>
+                fetchOllamaModels({
+                  baseURL: this.options.baseURL(),
+                  apiKey,
+                  fetchFn: this.options.fetchFn,
+                  signal,
+                }),
               signal,
-            }),
+            ),
           ),
         DISCOVERY_TIMEOUT_MS,
       )
@@ -735,12 +740,16 @@ export class OllamaAdapter extends LlmAdapter {
         : await withTimeout(
             (signal) =>
               this.catalogCache.resolve(() =>
-                fetchOllamaModels({
-                  baseURL: this.options.baseURL(),
-                  apiKey: discoveryKey,
-                  fetchFn: this.options.fetchFn,
+                withCallerCancellation(
+                  () =>
+                    fetchOllamaModels({
+                      baseURL: this.options.baseURL(),
+                      apiKey: discoveryKey,
+                      fetchFn: this.options.fetchFn,
+                      signal,
+                    }),
                   signal,
-                }),
+                ),
               ),
             DISCOVERY_TIMEOUT_MS,
           ).then(

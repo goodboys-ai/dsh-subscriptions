@@ -51,7 +51,7 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
@@ -1174,7 +1174,13 @@ export class ClaudeAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }
@@ -1240,10 +1246,11 @@ export class ClaudeAdapter extends LlmAdapter {
     const catalog = await this.catalogFor(account)
     try {
       const models = await catalog.get(() =>
-        discoverOrRetryAuth(
+        discoverWithAuth(
           (force) => this.options.tokens.session(account, force),
           catalog,
           () => this.fetchCatalog(account, signal),
+          signal,
         ),
       )
       return models.map((model) => ({
@@ -1253,10 +1260,7 @@ export class ClaudeAdapter extends LlmAdapter {
         inputModalities: CLAUDE_MODALITIES,
       }))
     } catch (error: unknown) {
-      if (isDiscoveryAborted(error, signal)) {
-        catalog.discardFailure(error)
-        throw error
-      }
+      if (isDiscoveryAborted(error, signal)) throw error
       if (isMissingOrInvalidCredential(error)) return []
       // Fresh and cached misses fall back the same way, so two reads of one
       // picker cannot disagree about the rows: last-known models first, the
@@ -1313,10 +1317,11 @@ export class ClaudeAdapter extends LlmAdapter {
             (await withTimeout(
               (signal) =>
                 catalog.resolve(() =>
-                  discoverOrRetryAuth(
+                  discoverWithAuth(
                     (force) => this.options.tokens.session(key, force),
                     catalog,
                     () => this.fetchCatalog(key, signal),
+                    signal,
                   ),
                 ),
               this.options.discoveryTimeoutMs ?? DISCOVERY_TIMEOUT_MS,

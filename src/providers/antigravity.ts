@@ -37,7 +37,7 @@ import {
   mapFetchFailure,
   mergeReasoning,
   ModelCatalogCache,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isMissingOrInvalidCredential,
   parseProviderJson,
   oauthEndpointError,
@@ -804,10 +804,11 @@ export class AntigravityAdapter extends LlmAdapter {
     const catalog = await this.catalogFor(account)
     try {
       const models = await catalog.get(() =>
-        discoverOrRetryAuth(
+        discoverWithAuth(
           (force) => this.options.tokens.session(account, force),
           catalog,
           () => this.fetchCatalog(account, signal),
+          signal,
         ),
       )
       return models.map((model) => ({
@@ -820,10 +821,7 @@ export class AntigravityAdapter extends LlmAdapter {
         inputModalities: model.inputModalities ?? ['text', 'image'],
       }))
     } catch (error) {
-      if (isDiscoveryAborted(error, signal)) {
-        catalog.discardFailure(error)
-        throw error
-      }
+      if (isDiscoveryAborted(error, signal)) throw error
       if (isMissingOrInvalidCredential(error)) return []
       // Fresh and cached misses share one fallback so consecutive reads agree;
       // only the fresh failure warns, so a dead endpoint is not re-reported on
@@ -862,7 +860,13 @@ export class AntigravityAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (key) => {
       const catalog = await this.catalogFor(key)
-      const models = await catalog.resolve(() => this.fetchCatalog(key))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(key, force),
+          catalog,
+          () => this.fetchCatalog(key),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }

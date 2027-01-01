@@ -34,6 +34,7 @@ import {
   discoverOrRetryAuth,
   ModelCatalogCache,
   OAuthEndpointError,
+  withCallerCancellation,
 } from '../src/providers/common.js'
 import { AccountTokenManager } from '../src/providers/accounts.js'
 import type {
@@ -1984,17 +1985,22 @@ test('ModelCatalogCache leaves an unconfirmed single 401 immediately retryable',
   )
 })
 
-test('ModelCatalogCache discardFailure un-records only the failure this call caused', async () => {
+test('ModelCatalogCache classifies caller cancellation at the executing fetcher', async () => {
   const cache = new ModelCatalogCache()
-  // A custom abort reason is not named AbortError, so the fetch itself is
-  // recorded as a transport miss; the caller's cancellation then discards
-  // exactly that record instead of cooling down a healthy provider.
+  // A custom abort reason is not named AbortError. The executing fetcher
+  // normalizes it before the cache records anything, so the next healthy poll
+  // is live; a joining caller never gets a discard hook that could erase its
+  // owner's window.
+  const controller = new AbortController()
   const reason = new Error('view closed')
-  await assert.rejects(() => cache.get(() => Promise.reject(reason)))
-  assert.equal(cache.failureCooldownActive(), true)
-  cache.discardFailure(new Error('a different failure'))
-  assert.equal(cache.failureCooldownActive(), true, 'another failure stays')
-  cache.discardFailure(reason)
+  controller.abort(reason)
+  await assert.rejects(
+    () =>
+      cache.get(() =>
+        withCallerCancellation(() => Promise.reject(reason), controller.signal),
+      ),
+    (error: unknown) => error instanceof Error && error.name === 'AbortError',
+  )
   assert.equal(cache.failureCooldownActive(), false)
   let reads = 0
   const models = await cache.get(async () => {
@@ -2006,6 +2012,32 @@ test('ModelCatalogCache discardFailure un-records only the failure this call cau
     models.map((model) => model.id),
     ['fresh'],
   )
+
+  // A timeout remains a real discovery miss even when the caller's signal
+  // fired, and an unrelated caller cancellation cannot erase that record.
+  const timeoutCache = new ModelCatalogCache()
+  const timeoutController = new AbortController()
+  const timeout = new Error('timed out')
+  timeout.name = 'TimeoutError'
+  timeoutController.abort(timeout)
+  await assert.rejects(() =>
+    timeoutCache.get(() =>
+      withCallerCancellation(
+        () => Promise.reject(timeout),
+        timeoutController.signal,
+      ),
+    ),
+  )
+  assert.equal(timeoutCache.failureCooldownActive(), true)
+  const other = new AbortController()
+  other.abort(new Error('other view closed'))
+  await assert.rejects(() =>
+    withCallerCancellation(
+      () => Promise.reject(new Error('other view closed')),
+      other.signal,
+    ),
+  )
+  assert.equal(timeoutCache.failureCooldownActive(), true)
 })
 
 test('ModelCatalogCache ignores a stale failure after invalidate', async () => {
@@ -2157,6 +2189,112 @@ test('discoverOrRetryAuth seeds one terminal failure window when the 401 survive
       error instanceof CatalogCooldownError && error.terminalAuth,
   )
   assert.equal(reads, before, 'the double-401 cooldown suppresses a re-fetch')
+})
+
+test('discoverOrRetryAuth preserves last-known models when token renewal fails transiently', async () => {
+  const cache = new ModelCatalogCache(undefined, 0)
+  await cache.get(async () => [{ id: 'cached', name: 'Cached' }])
+  let refreshed = 0
+  // The resource really returned 401, but the token endpoint is temporarily
+  // unavailable. That is not a second credential rejection: the catalog and
+  // persisted snapshot must survive and no terminal window may be recorded.
+  await assert.rejects(
+    cache.get(() =>
+      discoverOrRetryAuth(
+        (force) => {
+          if (force) {
+            refreshed += 1
+            return Promise.reject(new LlmError('token refresh failed', 'AUTH'))
+          }
+          return Promise.resolve({})
+        },
+        cache,
+        () => Promise.reject(new OAuthEndpointError('expired', 401)),
+      ),
+    ),
+    /token refresh failed/,
+  )
+  assert.equal(refreshed, 1)
+  assert.deepEqual(
+    cache.lastKnown()?.map((model) => model.id),
+    ['cached'],
+  )
+  assert.equal(cache.failureCooldownActive(), false)
+
+  // A transient AUTH renewal error from the second resource attempt likewise
+  // must not be misclassified as an actual repeated HTTP 401.
+  let attempts = 0
+  await assert.rejects(
+    cache.get(() =>
+      discoverOrRetryAuth(
+        () => Promise.resolve({}),
+        cache,
+        () => {
+          attempts += 1
+          return attempts === 1
+            ? Promise.reject(new OAuthEndpointError('expired', 401))
+            : Promise.reject(new LlmError('token refresh failed', 'AUTH'))
+        },
+      ),
+    ),
+    /token refresh failed/,
+  )
+  assert.deepEqual(
+    cache.lastKnown()?.map((model) => model.id),
+    ['cached'],
+  )
+  assert.equal(cache.failureCooldownActive(), false)
+})
+
+test('a list joining a resolve-originated 401 inherits its token renewal', async () => {
+  const tokens = memoryTokens(codexSession)
+  let forced = 0
+  const session = tokens.session.bind(tokens)
+  tokens.session = ((account?: string, force?: boolean) => {
+    if (force) forced += 1
+    return session(account, force)
+  }) as typeof tokens.session
+  let calls = 0
+  let rejectFirst!: (error: unknown) => void
+  const warnings: string[] = []
+  const fetchFn: FetchFn = (() => {
+    calls += 1
+    if (calls === 1)
+      return new Promise((_resolve, reject) => {
+        rejectFirst = reject
+      })
+    return Promise.resolve(
+      new Response(JSON.stringify(CODEX_MODELS_PAYLOAD), { status: 200 }),
+    )
+  }) as FetchFn
+  const adapter = new CodexAdapter({
+    models: STATIC_CODEX,
+    streamIdleTimeoutMs: 1000,
+    tokens,
+    discovery: true,
+    fetchFn,
+    onWarn: (message) => {
+      warnings.push(message)
+    },
+  })
+  // Speed starts the shared resolve first. listOwnModels joins that same
+  // promise, so its auth-aware fetcher must still renew and retry: a raw
+  // resolve fetcher here would make the joined list hide the account instead.
+  const speed = adapter.fastCapableModels()
+  await settle()
+  const listed = adapter.listOwnModels('codex', 'acct')
+  rejectFirst(new OAuthEndpointError('expired', 401))
+  const [, models] = await Promise.all([speed, listed])
+  assert.equal(calls, 2, 'one shared 401 and one renewed resource attempt')
+  assert.equal(forced, 1)
+  assert.equal(
+    models.some((model) => model.id === 'gpt-5.2-codex'),
+    true,
+  )
+  assert.equal(
+    warnings.some((message) => /rejected the login/.test(message)),
+    false,
+  )
 })
 
 test('discoverOrRetryAuth cannot write back or erase a newer failure window after an invalidation during the forced refresh', async () => {

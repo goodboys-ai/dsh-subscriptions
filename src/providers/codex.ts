@@ -48,7 +48,7 @@ import {
   ModelCatalogCache,
   discoverAcrossAccounts,
   CatalogCooldownError,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
   isDiscoveryAuthFailure,
@@ -1129,20 +1129,18 @@ export class CodexAdapter extends LlmAdapter {
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
       const discovered = await catalog.get(() =>
-        discoverOrRetryAuth(
+        discoverWithAuth(
           (force) => this.options.tokens.session(account, force),
           catalog,
           () => this.fetchCatalog(account, signal),
+          signal,
         ),
       )
       return this.listed(provider, discovered)
     } catch (error: unknown) {
       // A cancelled discovery must not fall back to the static catalog — the
       // caller (pool assembly) treats abort as "this account sits out".
-      if (isDiscoveryAborted(error, signal)) {
-        catalog.discardFailure(error)
-        throw error
-      }
+      if (isDiscoveryAborted(error, signal)) throw error
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
@@ -1206,7 +1204,13 @@ export class CodexAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }
@@ -1231,7 +1235,13 @@ export class CodexAdapter extends LlmAdapter {
     for (const account of accounts) {
       try {
         const catalog = await this.catalogFor(account)
-        const models = await catalog.resolve(() => this.fetchCatalog(account))
+        const models = await catalog.resolve(() =>
+          discoverWithAuth(
+            (force) => this.options.tokens.session(account, force),
+            catalog,
+            () => this.fetchCatalog(account),
+          ),
+        )
         for (const model of models ?? []) {
           if (model.fastTier !== true || seen.has(model.id)) continue
           seen.add(model.id)

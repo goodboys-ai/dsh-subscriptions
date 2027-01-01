@@ -959,11 +959,19 @@ export function shouldCacheDiscoveryFailure(error: unknown): boolean {
   if (isMissingOrInvalidCredential(error)) return false
   if (isCatalogCooldown(error)) return false
   if (error instanceof Error && error.name === 'AbortError') return false
-  // A lone 401/AUTH is usually just an expired token, not a revoked login:
-  // leave it immediately retryable so the refresh-aware path can renew the
-  // token. Only the double-401 invalidate caches an auth failure, and it
-  // marks that record as terminal.
-  if (isDiscoveryAuthFailure(error)) return false
+  // A lone 401 is usually just an expired token, not a revoked login: leave
+  // it immediately retryable so the refresh-aware path can renew the token.
+  // A response-less AUTH error is a transient token-renewal failure and stays
+  // retryable too. An actual non-401 response (for example Ollama's 403 scope
+  // denial) remains a cacheable miss. Only a double 401 caches an auth
+  // failure, and invalidate marks that record terminal.
+  if (isCredentialRejection(error)) return false
+  if (
+    error instanceof LlmError &&
+    error.code === 'AUTH' &&
+    error.failure?.status === undefined
+  )
+    return false
   return true
 }
 
@@ -1118,18 +1126,6 @@ export class ModelCatalogCache {
   }
 
   /**
-   * Un-record the failure this exact call caused, and nothing else. Caller
-   * cancellation is not an outage: an aborted discovery must stay immediately
-   * retryable even when the abort reason is a custom error rather than an
-   * AbortError. The identity check means a newer failure window recorded by
-   * another request is left untouched.
-   */
-  discardFailure(expected: unknown): void {
-    if (this.failure !== undefined && this.failure.error === expected)
-      this.failure = undefined
-  }
-
-  /**
    * Return the cached catalog when fresh, otherwise fetch and cache it.
    * @param fetcher - performs the provider's model-list request.
    * @returns the discovered models.
@@ -1257,6 +1253,72 @@ export function isDiscoveryAuthFailure(error: unknown): boolean {
 }
 
 /**
+ * Classify caller cancellation at the executing fetcher's own signal, before
+ * the catalog cache records a failure. A caller abort — including a custom
+ * abort reason such as `signal.abort(new Error('view closed'))` — is not an
+ * outage and must stay immediately retryable, so it is normalized to an
+ * AbortError, which the negative cache never records. A TimeoutError is left
+ * untouched: a timed-out discovery is a real failure and cools down.
+ *
+ * Do this at the fetcher boundary, never in a joining caller's catch: only
+ * the request that owns the fetch may decide what the cache records, and a
+ * waiter that gets cancelled must not erase the owner's failure window.
+ */
+export async function withCallerCancellation<T>(
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  try {
+    return await run()
+  } catch (error: unknown) {
+    if (
+      signal?.aborted === true &&
+      !(error instanceof Error && error.name === 'TimeoutError') &&
+      !(error instanceof Error && error.name === 'AbortError')
+    ) {
+      const aborted = new Error(
+        error instanceof Error ? error.message : String(error),
+      )
+      aborted.name = 'AbortError'
+      ;(aborted as Error & { cause?: unknown }).cause = error
+      throw aborted
+    }
+    throw error
+  }
+}
+
+/** Whether the resource itself rejected the credential with an actual HTTP 401. */
+export function isCredentialRejection(error: unknown): boolean {
+  if (error instanceof OAuthEndpointError) return error.status === 401
+  // A transient token-renewal failure is reported under the AUTH code too,
+  // but carries no 401 response: it must never mark a login as revoked.
+  return (
+    error instanceof LlmError &&
+    error.code === 'AUTH' &&
+    error.failure?.status === 401
+  )
+}
+
+/**
+ * The fetcher every shared catalog read should pass to get()/resolve().
+ * Authentication renewal belongs inside the coalesced promise: a raw resolve
+ * that starts first must not make a later listModels joiner miss the required
+ * token refresh. Caller cancellation is classified here as well, while the
+ * executing request still owns its signal.
+ */
+export function discoverWithAuth<T>(
+  session: (forceRefresh?: boolean) => Promise<unknown>,
+  catalog: ModelCatalogCache,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return withCallerCancellation(
+    () => discoverOrRetryAuth(session, catalog, run),
+    signal,
+  )
+}
+
+/**
  * Run a catalog fetch, retrying once after a forced token refresh when the
  * first attempt is a 401/AUTH. Only {@link ModelCatalogCache.invalidate}s
  * when the retry is also an auth failure, so a refresh race cannot erase
@@ -1279,13 +1341,16 @@ export async function discoverOrRetryAuth<T>(
   } catch (error: unknown) {
     if (isMissingOrInvalidCredential(error) || !isDiscoveryAuthFailure(error))
       throw error
+    // A failed token refresh is not a revoked credential: it propagates
+    // without touching the catalog, so a transient token-endpoint error cannot
+    // demote a working account into a logged-out one.
+    await session(true)
     try {
-      await session(true)
       return await run()
     } catch (retryError: unknown) {
       if (
         !isMissingOrInvalidCredential(retryError) &&
-        isDiscoveryAuthFailure(retryError)
+        isCredentialRejection(retryError)
       ) {
         // Seed the failure cooldown in the same turn as the generation bump,
         // so pool rebuilds cannot skip the negative cache and retry every 5 s.

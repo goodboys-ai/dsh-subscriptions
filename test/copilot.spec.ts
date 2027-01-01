@@ -36,7 +36,11 @@ import {
   VSCODE_RELEASES_URL,
 } from '../src/providers/copilot.js'
 import { toChatMessages } from '../src/translate/chat-completions.js'
-import { OAuthEndpointError, validateModels } from '../src/providers/common.js'
+import {
+  DISCOVERY_TIMEOUT_MS,
+  OAuthEndpointError,
+  validateModels,
+} from '../src/providers/common.js'
 import { AccountTokenManager } from '../src/providers/accounts.js'
 import type {
   DiscoveredModel,
@@ -128,6 +132,26 @@ test('latestVsCodeVersion cools down feed failures so catalog retries skip the u
     Date.now = originalNow
     resetVsCodeVersionCacheForTests()
   }
+})
+
+test('latestVsCodeVersion bounds a shared feed attempt started without a caller signal', async (t) => {
+  resetVsCodeVersionCacheForTests()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 40_000_000 })
+  let calls = 0
+  const hanging: FetchFn = ((_url: unknown, init?: RequestInit) => {
+    calls += 1
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason)
+      })
+    })
+  }) as FetchFn
+  const pending = latestVsCodeVersion(hanging, true)
+  assert.equal(calls, 1)
+  t.mock.timers.tick(DISCOVERY_TIMEOUT_MS)
+  assert.equal(await pending, FALLBACK_VSCODE_VERSION)
+  assert.equal(calls, 1)
+  resetVsCodeVersionCacheForTests()
 })
 
 test('latestVsCodeVersion serves the stale cache when a forced refresh fails', async () => {

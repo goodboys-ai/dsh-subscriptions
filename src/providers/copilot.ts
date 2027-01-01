@@ -72,7 +72,7 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
@@ -168,11 +168,22 @@ export async function latestVsCodeVersion(
     return vscodeVersionCache?.version ?? FALLBACK_VSCODE_VERSION
   }
   vscodeVersionInflight ??= (async () => {
+    // The timeout belongs to the shared attempt, not to whichever public call
+    // happens to start it. Otherwise a token-exchange/stream initiator creates
+    // an unbounded slot and a later discovery caller's timeout is ignored.
+    // A caller's own signal is deliberately not forwarded into this shared
+    // fetch: cancelling one consumer must not abort every joined consumer.
+    const feedController = new AbortController()
+    const feedTimeout = setTimeout(() => {
+      const error = new Error('VS Code version feed timed out')
+      error.name = 'TimeoutError'
+      feedController.abort(error)
+    }, DISCOVERY_TIMEOUT_MS)
     try {
       signal?.throwIfAborted()
       const response = await fetchFn(VSCODE_RELEASES_URL, {
         headers: { accept: 'application/json' },
-        ...(signal === undefined ? {} : { signal }),
+        signal: feedController.signal,
       })
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
       const releases: unknown = await response.json()
@@ -190,7 +201,10 @@ export async function latestVsCodeVersion(
     } catch (error: unknown) {
       // Caller cancellation stays immediately retryable; timeouts and other
       // feed failures cool down so catalog retries do not wait on the host.
-      const timedOut = error instanceof Error && error.name === 'TimeoutError'
+      const feedReason = feedController.signal.reason
+      const timedOut =
+        (feedReason instanceof Error && feedReason.name === 'TimeoutError') ||
+        (error instanceof Error && error.name === 'TimeoutError')
       const callerAbort =
         !timedOut &&
         (signal?.aborted === true ||
@@ -199,6 +213,8 @@ export async function latestVsCodeVersion(
       // A feed failure must never break provider traffic: serve the stale
       // cache, else the pinned fallback.
       return vscodeVersionCache?.version ?? FALLBACK_VSCODE_VERSION
+    } finally {
+      clearTimeout(feedTimeout)
     }
   })().finally(() => {
     vscodeVersionInflight = undefined
@@ -452,16 +468,11 @@ export async function fetchCopilotModels(
     headers: {
       authorization: `Bearer ${session.accessToken}`,
       accept: 'application/json',
+      // latestVsCodeVersion installs the timeout on the shared attempt itself,
+      // so discovery is bounded even when another caller created the slot.
       ...copilotHeaders(
         false,
-        // The feed resolve is module-level and coalesced across callers, so a
-        // single caller's signal must not cancel it for everyone; bound it by
-        // a timeout instead, which still lets discovery fail over in time.
-        await latestVsCodeVersion(
-          fetchFn,
-          false,
-          AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-        ),
+        await latestVsCodeVersion(fetchFn, false, signal),
       ),
     },
     ...(signal === undefined ? {} : { signal }),
@@ -1348,10 +1359,11 @@ export class CopilotAdapter extends LlmAdapter {
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
       const discovered = await catalog.get(() =>
-        discoverOrRetryAuth(
+        discoverWithAuth(
           (force) => this.options.tokens.session(account, force),
           catalog,
           () => this.fetchCatalog(account, signal),
+          signal,
         ),
       )
       return discovered.map((model) => ({
@@ -1366,10 +1378,7 @@ export class CopilotAdapter extends LlmAdapter {
           : { inputModalities: model.inputModalities }),
       }))
     } catch (error: unknown) {
-      if (isDiscoveryAborted(error, signal)) {
-        catalog.discardFailure(error)
-        throw error
-      }
+      if (isDiscoveryAborted(error, signal)) throw error
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
@@ -1415,7 +1424,13 @@ export class CopilotAdapter extends LlmAdapter {
     )
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }

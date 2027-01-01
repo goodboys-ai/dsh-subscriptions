@@ -39,7 +39,7 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
@@ -949,18 +949,16 @@ export class GrokAdapter extends LlmAdapter {
       return this.listed(
         provider,
         await catalog.get(() =>
-          discoverOrRetryAuth(
+          discoverWithAuth(
             (force) => this.options.tokens.session(account, force),
             catalog,
             () => this.fetchCatalog(account, signal),
+            signal,
           ),
         ),
       )
     } catch (error: unknown) {
-      if (isDiscoveryAborted(error, signal)) {
-        catalog.discardFailure(error)
-        throw error
-      }
+      if (isDiscoveryAborted(error, signal)) throw error
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
@@ -996,7 +994,13 @@ export class GrokAdapter extends LlmAdapter {
     )
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }
