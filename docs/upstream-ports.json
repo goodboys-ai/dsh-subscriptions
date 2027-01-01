@@ -7,10 +7,10 @@
     "date": "2026-09-28"
   },
   "upstreamRef": {
-    "sha": "6032ca286ec43b41847c09c1734cb114cb0e18ef",
+    "sha": "ea0354d2f1b78939d2645f1442ab3132385b7588",
     "note": "Full sha is re-derived by the check from the remote ref; recorded here for humans."
   },
-  "updatedAt": "2026-12-27",
+  "updatedAt": "2027-01-01",
   "entries": [
     {
       "upstream": "527f4d90247d504212f69532a0c7de6c6ee8db54",
@@ -1804,6 +1804,107 @@
       "status": "not-applicable",
       "area": "ui",
       "reason": "Replaces upstream's own Speed menu with a lightning-icon toggle in upstream's `SpeedSelect`. This fork's Speed control is its own implementation with its own tests (see the fast-mode decision record), so upstream's menu redesign has no code to land on."
+    },
+    {
+      "upstream": "f0ed62c2908003494d408a7b52b949ca9f640176",
+      "subject": "feat(usage): add read-only secret-free quota snapshot",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Introduces upstream's read-only secret-free quota snapshot store, which this fork does not carry: its usage accounting is PoolUsageTracker plus the Settings usage summaries. Belongs to the pending quota-snapshot design, not to an incremental port."
+    },
+    {
+      "upstream": "d3d661615bfc40a544f1e1caf594f853ad7fb29a",
+      "subject": "fix(usage): ignore stale settlements after account removal",
+      "status": "already-covered",
+      "area": "usage",
+      "reason": "Upstream guards its usage snapshot writes with a generation and sequence after account removal. This fork's PoolUsageTracker already has the stronger form: invalidate() drops in-flight refreshes and bumps the generation, refresh() only persists when the generation is unchanged and no newer sequence landed, and finally clears the in-flight slot by identity. The snapshot store it guards does not exist here."
+    },
+    {
+      "upstream": "edab0c5b2cee6a6b31372841954203ddafd0df6a",
+      "subject": "docs(usage): clarify exact as a single-account window summary",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Documentation for upstream's `exact` quota snapshot summary; the snapshot model it describes is pending here, so there is no fork text to correct yet."
+    },
+    {
+      "upstream": "8fadbc11600d6cb3f698629e22d4979efbda50a7",
+      "subject": "fix(usage): whitelist-sanitize scope and label in quota snapshots",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Sanitizes fields of upstream's quota snapshot store, which this fork does not have. Recorded with the pending snapshot design so its scope/label whitelist is not lost."
+    },
+    {
+      "upstream": "ee87d8a8dc3a9cb42406f1d38110fd22d8f67fb5",
+      "subject": "fix(usage): preserve quota snapshot when switching default account",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Lifecycle rule for upstream's per-account quota snapshots on a default-account switch; no snapshot store exists in this fork to apply it to."
+    },
+    {
+      "upstream": "9d1565c19f060eb5502c38e28cf66be9d45c4ed0",
+      "subject": "fix(auth): canonicalize account keys and invalidate migrated snapshots",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Canonicalizes upstream's snapshot account keys and invalidates migrated snapshots. This fork resolves account aliases through AccountTokenManager.resolveAccount and has no migrated snapshot store, so the change lands with the pending snapshot design rather than as an auth patch."
+    },
+    {
+      "upstream": "22c72f0cd641edd1de52d6d113a7122db19ef984",
+      "subject": "test(usage): add offline L2 quota snapshot lifecycle suite",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Test suite for upstream's quota snapshot lifecycle; it has no subject in this fork until the snapshot store is designed."
+    },
+    {
+      "upstream": "1d126708304b46f98d7e2eeb32e8b2e59ca145d3",
+      "subject": "fix(usage): retain monthly quota windows and preserve observer arity",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Monthly-window retention and observer arity for upstream's quota snapshots; this fork's usage summaries keep their own observedAt/stale model and have no snapshot observers."
+    },
+    {
+      "upstream": "5816a88527628be0fee70757e3b2df55066c4135",
+      "subject": "feat(pool): per-account usage limits for pooled routing",
+      "status": "pending",
+      "area": "pool",
+      "reason": "New per-account usage-limit policy for pooled routing on top of upstream's quota snapshots. This fork's pool routing is health/quota based with its own switchMargin and sticky sessions; adopting usage limits is a feature design, not a fix port."
+    },
+    {
+      "upstream": "32b936b0090d7101d2de647cbfa123954325a226",
+      "subject": "fix(client): clarify the usage limit state in the account dialog",
+      "status": "pending",
+      "area": "ui",
+      "reason": "Dialog copy for the per-account usage limits introduced by 5816a88; this fork's account dialog has no usage-limit state to clarify until that feature is designed."
+    },
+    {
+      "upstream": "a215ab6fdc555d26ade27aecfa15cf4fa4760792",
+      "subject": "fix(usage): bound quota snapshot generation tombstones",
+      "status": "pending",
+      "area": "usage",
+      "reason": "Bounds the generation tombstones of upstream's quota snapshot store. This fork's PoolUsageTracker keeps no such tombstone map, so there is nothing to bound here."
+    },
+    {
+      "upstream": "3a19ed39e84da681096b26d3021057759acf13ba",
+      "subject": "fix: isolate pool discovery and cool down catalog failures",
+      "status": "ported",
+      "area": "models",
+      "forkCommits": ["2907f8a"],
+      "evidence": {
+        "test": "test/models.spec.ts",
+        "poolTest": "test/pool.spec.ts",
+        "copilotTest": "test/copilot.spec.ts"
+      },
+      "reason": "Pool assembly and its snapshot cache are scoped per provider (`families(provider?)`), and ModelCatalogCache remembers discovery misses with exponential backoff (CATALOG_FAILURE_COOLDOWN_MIN_MS 30s doubling to CATALOG_FAILURE_COOLDOWN_MAX_MS 5 minutes, honoring OAuthEndpointError.retryAfterMs capped at the maximum). get() rethrows a cached miss as CatalogCooldownError, resolve() answers undefined on a cold cache during the window, and claude/codex/grok/copilot fall back silently to the last-known or built-in catalog instead of re-warning per poll. Caller aborts and missing/invalid credentials are never cached; a success clears the window. The Copilot VS Code version feed gets the same short negative cache. NOT adopted: upstream's soft catalog expiry (expire()) and the soft clearAccountCatalog on the Settings force-refresh, which depend on per-account invalidation bookkeeping (accountCatalogsInvalidated/invalidatedAccounts) this fork's catalogFor does not have. Without that bookkeeping a soft clear leaves non-default accounts serving their stale catalogs after a forced refresh, so this fork keeps its hard clear there. chat-subscription.ts and google-ai-ultra.ts are not in this fork."
+    },
+    {
+      "upstream": "c1e707757066bce7b51f9ad54c6b88de533a8141",
+      "subject": "fix: guard model catalog refreshes against stale completions",
+      "status": "ported",
+      "area": "models",
+      "forkCommits": ["2907f8a"],
+      "evidence": {
+        "test": "test/models.spec.ts"
+      },
+      "reason": "Generation guards ported onto the fork's cache: refresh() records a failure only when the generation is unchanged and no cooldown is active, the success write-back already checked the generation, finally clears the in-flight slot by identity, and invalidate() accepts {failure, expectedGeneration} so an obsolete fetch cannot drop a newer catalog or re-seed its failure window. discoverOrRetryAuth captures the generation before the first attempt and passes it to the double-401 invalidate. The fork additionally clears the failure window (without bumping the generation) before the explicit token-refresh retry, because its get() has no preferCached bypass: without that the first attempt's negative cache swallowed the retry itself and a revoked login fell back to the stale catalog instead of hiding. Upstream's generation bump on soft expiry is not adopted with soft expiry itself (see 3a19ed3)."
     }
   ]
 }

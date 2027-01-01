@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.2 — 2027-01-01
+
+- **A failing provider's model discovery no longer slows down the others.** Pool assembly is scoped per provider and cached per provider, so `owns`, `resolveModel`, and `stream` for Claude/Codex no longer wait on an unrelated provider's catalog. A discovery miss is remembered with exponential backoff (30s doubling to a 5-minute cap, honoring the endpoint's `Retry-After`), so a dead endpoint is not re-hit on every pool rebuild or picker poll. Caller aborts and missing/invalid credentials stay immediately retryable, a successful refresh clears the window, and a cached miss falls back silently to the last-known or built-in catalog instead of repeating the same warning. The Copilot VS Code version feed gets the same short negative cache.
+- **Catalog refreshes are guarded against stale completions.** A refresh that was invalidated in flight can no longer write back or seed a failure window onto a newer catalog, and the in-flight slot is only cleared by the request that owns it. A 401 that survives a forced token refresh drops the catalog and seeds the failure cooldown with the generation captured before the first attempt, while the explicit retry itself clears that window so it really refetches.
+- **Upstream review advanced to `ea0354d` (2026-12-30).** Upstream's soft catalog expiry on the Settings force-refresh is deliberately not adopted: it depends on per-account invalidation bookkeeping this fork's catalog lookup does not have, and it would keep serving stale per-account catalogs after a forced refresh. The usage quota-snapshot stack, per-account pool usage limits, and their dialog text stay pending an independent design; the stale-settlement guard for upstream's usage snapshots is already covered by this fork's `PoolUsageTracker` generation and sequence checks.
+
 ## v0.8.1 — 2026-12-29
 
 - **DSH 0.4.0-rc.2 support.** The gated window is now `0.2.2-rc.5`, `0.3.0-rc.5`, `0.4.0-rc.1`, and `0.4.0-rc.2`; `0.4.0-rc.1` stays as the newest minor line's transition entry. DSH peers remain `>=0.2.2-rc.5 <0.5.0-0`, and the `cordis` and `schemastery` peers are unchanged because `0.4.0-rc.2` declares the same floors as `0.4.0-rc.1`. All four versions passed the full build/test/host-export/host-contract matrix and the same tarball's boot smoke and host E2E.

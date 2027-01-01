@@ -1,4 +1,4 @@
-<!-- Snapshot of upstream V1ki/dsh-plugin-subscriptions README.md at 6032ca2 (2026-12-27). Sync state: docs/upstream-sync.md. -->
+<!-- Snapshot of upstream V1ki/dsh-plugin-subscriptions README.md at ea0354d (2026-12-30), byte-identical to the README at 6032ca2. Sync state: docs/upstream-sync.md. -->
 # dsh-plugin-subscriptions [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
 English | [中文](README.zh.md)
