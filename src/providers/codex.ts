@@ -51,7 +51,7 @@ import {
   discoverWithAuth,
   isCatalogCooldown,
   isDiscoveryAborted,
-  isDiscoveryAuthFailure,
+  isCredentialRejection,
   isMissingOrInvalidCredential,
   parseProviderJson,
   oauthEndpointError,
@@ -1147,7 +1147,7 @@ export class CodexAdapter extends LlmAdapter {
       // The backend rejected the token again right after a forced refresh:
       // the login is revoked server-side. Listing the built-in catalog here
       // would route requests to a dead account and show phantom models.
-      if (isDiscoveryAuthFailure(error)) {
+      if (isCredentialRejection(error)) {
         const who =
           (await this.options.tokens.peek(account))?.emailAddress ??
           account ??

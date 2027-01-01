@@ -2244,6 +2244,90 @@ test('discoverOrRetryAuth preserves last-known models when token renewal fails t
     ['cached'],
   )
   assert.equal(cache.failureCooldownActive(), false)
+
+  // A response-less initial renewal AUTH is not a resource rejection at all:
+  // it neither starts the confirmation retry nor contributes to a later
+  // double-401 classification.
+  const initialOnly = new ModelCatalogCache(undefined, 0)
+  await initialOnly.get(async () => [{ id: 'cached', name: 'Cached' }])
+  let initialForced = 0
+  await assert.rejects(
+    initialOnly.get(() =>
+      discoverOrRetryAuth(
+        (force) => {
+          if (force) initialForced += 1
+          return Promise.resolve({})
+        },
+        initialOnly,
+        () => Promise.reject(new LlmError('initial renewal failed', 'AUTH')),
+      ),
+    ),
+    /initial renewal failed/,
+  )
+  assert.equal(initialForced, 0)
+  assert.deepEqual(
+    initialOnly.lastKnown()?.map((model) => model.id),
+    ['cached'],
+  )
+  initialOnly.invalidate({
+    failure: new LlmError('transient renewal failed', 'AUTH'),
+  })
+  assert.equal(initialOnly.failureCooldownActive(), false)
+})
+
+test('codex serves last-known models when a 401 is followed by transient renewal failure', async () => {
+  const tokens = memoryTokens(codexSession)
+  let forced = 0
+  const session = tokens.session.bind(tokens)
+  tokens.session = ((account?: string, force?: boolean) => {
+    if (force) {
+      forced += 1
+      return Promise.reject(new LlmError('token refresh failed', 'AUTH'))
+    }
+    return session(account, force)
+  }) as typeof tokens.session
+  let calls = 0
+  const warnings: string[] = []
+  const fetchFn: FetchFn = (() => {
+    calls += 1
+    return calls === 1
+      ? Promise.resolve(new Response('{}', { status: 401 }))
+      : Promise.resolve(
+          new Response(JSON.stringify(CODEX_MODELS_PAYLOAD), { status: 200 }),
+        )
+  }) as FetchFn
+  const adapter = new CodexAdapter({
+    models: STATIC_CODEX,
+    streamIdleTimeoutMs: 1000,
+    tokens,
+    discovery: true,
+    fetchFn,
+    catalogStore: memoryCatalogStore({
+      at: 1,
+      models: [{ id: 'prior', name: 'Prior' }],
+    }),
+    onWarn: (message) => {
+      warnings.push(message)
+    },
+  })
+  // The token endpoint's transient failure is not a revoked login: retain the
+  // prior rows on this call and let the next healthy poll renew normally.
+  const first = await adapter.listOwnModels('codex', 'acct')
+  assert.deepEqual(
+    first.map((model) => model.id),
+    ['prior'],
+  )
+  assert.equal(
+    warnings.some((message) => /rejected the login/.test(message)),
+    false,
+  )
+  const second = await adapter.listOwnModels('codex', 'acct')
+  assert.equal(
+    second.some((model) => model.id === 'gpt-5.2-codex'),
+    true,
+  )
+  assert.equal(calls, 2)
+  assert.equal(forced, 1)
 })
 
 test('a list joining a resolve-originated 401 inherits its token renewal', async () => {

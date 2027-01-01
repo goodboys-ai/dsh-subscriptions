@@ -1198,7 +1198,7 @@ export class ModelCatalogCache {
     this.seedDisabled = true
     if (
       options?.failure !== undefined &&
-      isDiscoveryAuthFailure(options.failure)
+      isCredentialRejection(options.failure)
     ) {
       // A 401 that survived a forced token refresh is a confirmed revoked
       // login: cache it as terminal so a cached miss keeps hiding the account
@@ -1339,7 +1339,11 @@ export async function discoverOrRetryAuth<T>(
   try {
     return await run()
   } catch (error: unknown) {
-    if (isMissingOrInvalidCredential(error) || !isDiscoveryAuthFailure(error))
+    // Only an actual resource 401 starts the confirmation retry. A
+    // response-less AUTH error came from token renewal itself; counting it as
+    // the first rejection would let one later resource 401 look like a
+    // confirmed double 401.
+    if (isMissingOrInvalidCredential(error) || !isCredentialRejection(error))
       throw error
     // A failed token refresh is not a revoked credential: it propagates
     // without touching the catalog, so a transient token-endpoint error cannot
