@@ -51,7 +51,8 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
   parseProviderJson,
@@ -1173,7 +1174,13 @@ export class ClaudeAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }
@@ -1238,10 +1245,13 @@ export class ClaudeAdapter extends LlmAdapter {
     if (!this.options.discovery) return this.staticModels(provider)
     const catalog = await this.catalogFor(account)
     try {
-      const models = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const models = await catalog.get(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+          signal,
+        ),
       )
       return models.map((model) => ({
         provider,
@@ -1252,9 +1262,26 @@ export class ClaudeAdapter extends LlmAdapter {
     } catch (error: unknown) {
       if (isDiscoveryAborted(error, signal)) throw error
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `claude model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses fall back the same way, so two reads of one
+      // picker cannot disagree about the rows: last-known models first, the
+      // built-in catalog only when nothing was ever discovered. Only the
+      // fresh failure warns; a cached miss must not re-warn on every poll.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `claude model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `claude model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) {
+        return known.map((model) => ({
+          provider,
+          id: model.id,
+          name: model.name,
+          inputModalities: CLAUDE_MODALITIES,
+        }))
+      }
       return this.staticModels(provider)
     }
   }
@@ -1290,10 +1317,11 @@ export class ClaudeAdapter extends LlmAdapter {
             (await withTimeout(
               (signal) =>
                 catalog.resolve(() =>
-                  discoverOrRetryAuth(
+                  discoverWithAuth(
                     (force) => this.options.tokens.session(key, force),
                     catalog,
                     () => this.fetchCatalog(key, signal),
+                    signal,
                   ),
                 ),
               this.options.discoveryTimeoutMs ?? DISCOVERY_TIMEOUT_MS,

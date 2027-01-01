@@ -36,7 +36,11 @@ import {
   VSCODE_RELEASES_URL,
 } from '../src/providers/copilot.js'
 import { toChatMessages } from '../src/translate/chat-completions.js'
-import { OAuthEndpointError, validateModels } from '../src/providers/common.js'
+import {
+  DISCOVERY_TIMEOUT_MS,
+  OAuthEndpointError,
+  validateModels,
+} from '../src/providers/common.js'
 import { AccountTokenManager } from '../src/providers/accounts.js'
 import type {
   DiscoveredModel,
@@ -94,6 +98,60 @@ test('latestVsCodeVersion serves the latest stable from the feed, then the cache
   // A throwing fetch must not be consulted while the cache is fresh.
   const offline: FetchFn = () => Promise.reject(new Error('must not be called'))
   assert.equal(await latestVsCodeVersion(offline), '3.1.4')
+})
+
+test('latestVsCodeVersion cools down feed failures so catalog retries skip the update host', async () => {
+  resetVsCodeVersionCacheForTests()
+  const originalNow = Date.now
+  let now = 30_000_000
+  Date.now = () => now
+  try {
+    let calls = 0
+    const failing: FetchFn = () => {
+      calls += 1
+      return Promise.reject(new Error('offline'))
+    }
+    assert.equal(
+      await latestVsCodeVersion(failing, true),
+      FALLBACK_VSCODE_VERSION,
+    )
+    assert.equal(calls, 1)
+    assert.equal(await latestVsCodeVersion(failing), FALLBACK_VSCODE_VERSION)
+    assert.equal(calls, 1, 'the failure cooldown suppresses unforced retries')
+    now += 5 * 60_000
+    assert.equal(await latestVsCodeVersion(failing), FALLBACK_VSCODE_VERSION)
+    assert.equal(calls, 2)
+    // The test reset clears the failure window as well: a healthy unforced
+    // call right after it really fetches instead of serving the fallback.
+    resetVsCodeVersionCacheForTests()
+    const { fetchFn } = fakeFetch({
+      [VSCODE_RELEASES_URL]: { payload: ['3.1.4'] },
+    })
+    assert.equal(await latestVsCodeVersion(fetchFn), '3.1.4')
+  } finally {
+    Date.now = originalNow
+    resetVsCodeVersionCacheForTests()
+  }
+})
+
+test('latestVsCodeVersion bounds a shared feed attempt started without a caller signal', async (t) => {
+  resetVsCodeVersionCacheForTests()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 40_000_000 })
+  let calls = 0
+  const hanging: FetchFn = ((_url: unknown, init?: RequestInit) => {
+    calls += 1
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason)
+      })
+    })
+  }) as FetchFn
+  const pending = latestVsCodeVersion(hanging, true)
+  assert.equal(calls, 1)
+  t.mock.timers.tick(DISCOVERY_TIMEOUT_MS)
+  assert.equal(await pending, FALLBACK_VSCODE_VERSION)
+  assert.equal(calls, 1)
+  resetVsCodeVersionCacheForTests()
 })
 
 test('latestVsCodeVersion serves the stale cache when a forced refresh fails', async () => {

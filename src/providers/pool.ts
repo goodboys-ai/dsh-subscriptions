@@ -56,8 +56,12 @@ export interface PoolAdapterOptions {
   defaultAccount: (provider: ProviderId) => Promise<string | undefined>
   /** Resolve legacy account aliases before pool deduplication and cache identity. */
   resolveAccount?: (provider: ProviderId, account: string) => Promise<string>
-  /** Account pools (auto-aggregated plus config overrides), resolved lazily. */
-  families: () => Promise<Map<string, PoolDefinition>>
+  /**
+   * Account pools (auto-aggregated plus config overrides), resolved lazily.
+   * When `provider` is set, only that provider's catalogs are discovered so a
+   * slow/failing sibling cannot block `owns` / `prepareCall` / `stream`.
+   */
+  families: (provider?: ProviderId) => Promise<Map<string, PoolDefinition>>
   /** User-configured extra picker entries (heterogeneous fallbacks), by pool id. */
   tiers: Record<string, PoolMemberRef[]>
   onWarn: (message: string) => void
@@ -82,14 +86,20 @@ export class PoolAdapter extends LlmAdapter {
   /** Messages already warned about — configuration diagnostics repeat every request otherwise. */
   private readonly warned = new Set<string>()
   /**
-   * Short-lived pools snapshot. `owns()` runs on every resolveModel — the
-   * model picker issues one per entry — and pool assembly touches every
-   * provider's catalog and account store, so recompute at most this often.
-   * Auth changes bump {@link generation} so a stale snapshot cannot land.
+   * Short-lived per-provider pools snapshots. `owns()` runs on every
+   * resolveModel — the model picker issues one per entry — and assembly used
+   * to touch every provider's catalog, so a slow sibling delayed unrelated
+   * routes. Snapshots are now scoped by provider and recomputed at most this
+   * often. Auth changes bump {@link generation} so a stale snapshot cannot land.
    */
-  private poolsCache:
-    { at: number; pools: Map<string, PoolDefinition> } | undefined
-  private poolsInflight: Promise<Map<string, PoolDefinition>> | undefined
+  private readonly poolsCache = new Map<
+    ProviderId,
+    { at: number; pools: Map<string, PoolDefinition> }
+  >()
+  private readonly poolsInflight = new Map<
+    ProviderId,
+    Promise<Map<string, PoolDefinition>>
+  >()
   private generation = 0
 
   constructor(private readonly options: PoolAdapterOptions) {
@@ -99,8 +109,8 @@ export class PoolAdapter extends LlmAdapter {
   /** Drop the pools snapshot so the next read reflects the current accounts. */
   invalidate(): void {
     this.generation += 1
-    this.poolsCache = undefined
-    this.poolsInflight = undefined
+    this.poolsCache.clear()
+    this.poolsInflight.clear()
   }
 
   /** Warn once per distinct message (pools() runs on every request). */
@@ -127,35 +137,51 @@ export class PoolAdapter extends LlmAdapter {
   }
 
   /** Account pools (auto-aggregated plus config overrides) with usable members. */
-  private async familyPools(): Promise<Map<string, PoolDefinition>> {
+  private async familyPools(
+    provider: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> {
     return this.usable(
-      new Map<string, PoolDefinition>(await this.options.families()),
+      new Map<string, PoolDefinition>(await this.options.families(provider)),
     )
   }
 
-  /** All pools (account pools merged with extra tiers) with usable members. */
-  private async pools(): Promise<Map<string, PoolDefinition>> {
-    const cached = this.poolsCache
+  /** One provider's pools (account pools merged with extra tiers) with usable members. */
+  private async pools(
+    provider: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> {
+    const cached = this.poolsCache.get(provider)
     if (cached !== undefined && Date.now() - cached.at < POOLS_CACHE_TTL_MS)
       return cached.pools
+    const inflight = this.poolsInflight.get(provider)
+    if (inflight !== undefined) return inflight
     const gen = this.generation
-    this.poolsInflight ??= this.assemblePools()
+    const pending = this.assemblePools(provider)
       .then((pools) => {
-        if (this.generation === gen) this.poolsCache = { at: Date.now(), pools }
+        if (this.generation === gen)
+          this.poolsCache.set(provider, { at: Date.now(), pools })
         return pools
       })
       .finally(() => {
-        this.poolsInflight = undefined
+        // Only clear our own slot: an invalidate may have replaced it with a
+        // newer assembly, which a stale settlement must not detach (a third
+        // read would otherwise start a duplicate assembly).
+        if (this.poolsInflight.get(provider) === pending)
+          this.poolsInflight.delete(provider)
       })
-    return this.poolsInflight
+    this.poolsInflight.set(provider, pending)
+    return pending
   }
 
-  /** Recompute the pools snapshot (account pools merged with extra tiers). */
-  private async assemblePools(): Promise<Map<string, PoolDefinition>> {
-    const pools = await this.familyPools()
+  /** Recompute one provider's pools (account pools merged with extra tiers). */
+  private async assemblePools(
+    provider: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> {
+    const pools = await this.familyPools(provider)
     for (const [id, members] of Object.entries(this.options.tiers)) {
       if (members.length === 0) continue
       const owner = members[0].provider
+      // A configured tier is listed only for its own provider's snapshot.
+      if (owner !== provider) continue
       const key = poolKey(owner, id)
       if (pools.has(key))
         this.warnOnce(
@@ -172,7 +198,7 @@ export class PoolAdapter extends LlmAdapter {
    * again — the picker stays one row per model in ChatGPT / Claude / ….
    */
   async modelsForProvider(provider: ProviderId): Promise<LlmModelInfo[]> {
-    const pools = await this.pools()
+    const pools = await this.pools(provider)
     const models: LlmModelInfo[] = []
     for (const [key, definition] of pools) {
       if (definition.extra !== true) continue
@@ -195,7 +221,7 @@ export class PoolAdapter extends LlmAdapter {
    * fail over, one account is pinned, or a configured tier).
    */
   async owns(provider: ProviderId, model: string): Promise<boolean> {
-    return (await this.pools()).has(poolKey(provider, model))
+    return (await this.pools(provider)).has(poolKey(provider, model))
   }
 
   /**
@@ -235,7 +261,9 @@ export class PoolAdapter extends LlmAdapter {
     provider: string,
     model: string,
   ): Promise<LlmResolvedModelInfo> {
-    const definition = (await this.pools()).get(poolKey(provider, model))
+    const definition = (await this.pools(provider as ProviderId)).get(
+      poolKey(provider, model),
+    )
     if (definition === undefined)
       throw new LlmError(`unknown pool model "${model}"`, 'NO_ADAPTER')
     const resolved: LlmResolvedModelInfo[] = []
@@ -301,7 +329,7 @@ export class PoolAdapter extends LlmAdapter {
    * Pure quota/rate exhaustion retains RATE_LIMIT and this pool's earliest recovery hint.
    */
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const definition = (await this.pools()).get(
+    const definition = (await this.pools(options.provider as ProviderId)).get(
       poolKey(options.provider, options.model),
     )
     if (definition === undefined)

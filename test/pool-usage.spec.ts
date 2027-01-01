@@ -675,6 +675,38 @@ test('snapshotFor: badge force pacing is per account and leaves Settings force i
   assert.equal(callsA, 4, 'the next interval permits a fresh badge check')
 })
 
+test('snapshotFor: a stale missing-credential rejection cannot clear a newer force limiter', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  let calls = 0
+  let rejectFirst!: (error: unknown) => void
+  const tracker = new PoolUsageTracker(() => () => {
+    calls += 1
+    if (calls === 1)
+      return new Promise<ProviderUsage>((_resolve, reject) => {
+        rejectFirst = reject
+      })
+    return Promise.resolve({ supported: true, windows: [] })
+  })
+  const first = tracker
+    .snapshotFor('claude', 'a', true, { minForceIntervalMs: 30_000 })
+    .catch(() => undefined)
+  assert.equal(calls, 1)
+  // The account changes while that forced read is in flight; the next forced
+  // read owns the slot and records its own rate-limit marker.
+  tracker.invalidate('claude', 'a')
+  const second = tracker.snapshotFor('claude', 'a', true, {
+    minForceIntervalMs: 30_000,
+  })
+  assert.equal(calls, 2)
+  rejectFirst(new LlmError('logged out', 'MISSING_CREDENTIAL'))
+  await first
+  await second
+  // The old rejection must not delete the newer marker: an immediate third
+  // forced read still honors minForceIntervalMs instead of fetching again.
+  await tracker.snapshotFor('claude', 'a', true, { minForceIntervalMs: 30_000 })
+  assert.equal(calls, 2, 'the newer force limiter survives the stale rejection')
+})
+
 test('snapshotFor: concurrent limited forced reads join one in-flight fetch', async () => {
   let calls = 0
   let release!: () => void

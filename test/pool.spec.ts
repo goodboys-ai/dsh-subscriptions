@@ -247,7 +247,7 @@ function makePool(
     families?: Map<string, PoolDefinition>
     tiers?: Record<string, PoolMemberRef[]>
     defaultAccount?: string
-    familiesFn?: () => Promise<Map<string, PoolDefinition>>
+    familiesFn?: (provider?: ProviderId) => Promise<Map<string, PoolDefinition>>
   } = {},
 ): PoolHarness {
   const health = new PoolHealthRegistry()
@@ -558,6 +558,82 @@ test('a tier overriding an account-pool id wins with a single warning', async ()
     warnings.filter((message) => message.includes('overrides')).length,
     1,
   )
+})
+
+test('pool assembly is scoped per provider so a failing sibling cannot block a route', async () => {
+  const reads: (ProviderId | undefined)[] = []
+  const familiesFn = async (
+    provider?: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> => {
+    reads.push(provider)
+    if (provider === 'copilot') throw new Error('copilot discovery is down')
+    return new Map([
+      [
+        'codex/m',
+        { members: [{ provider: 'codex', model: 'm', account: 'a1' }] },
+      ],
+    ])
+  }
+  const { pool } = makePool(
+    { codex: new FakeAdapter(() => serveOk()) },
+    { familiesFn },
+  )
+  assert.equal(await pool.owns('codex', 'm'), true)
+  assert.deepEqual(
+    reads,
+    ['codex'],
+    'only the requested provider is discovered',
+  )
+  // The sibling's discovery failure rejects its own snapshot only.
+  await assert.rejects(
+    () => pool.owns('copilot', 'm'),
+    /copilot discovery is down/,
+  )
+  assert.deepEqual(reads, ['codex', 'copilot'])
+  assert.equal(await pool.owns('codex', 'm'), true)
+  assert.deepEqual(
+    reads,
+    ['codex', 'copilot'],
+    'the codex snapshot survives the sibling failure',
+  )
+})
+
+test('a stale pool assembly settlement does not detach the newer in-flight assembly', async () => {
+  const resolvers: ((pools: Map<string, PoolDefinition>) => void)[] = []
+  const familiesFn = (
+    _provider?: ProviderId,
+  ): Promise<Map<string, PoolDefinition>> =>
+    new Promise((resolve) => {
+      resolvers.push(resolve)
+    })
+  const { pool } = makePool(
+    { codex: new FakeAdapter(() => serveOk()) },
+    { familiesFn },
+  )
+  const definition = new Map<string, PoolDefinition>([
+    [
+      'codex/m',
+      { members: [{ provider: 'codex', model: 'm', account: 'a1' }] },
+    ],
+  ])
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const first = pool.owns('codex', 'm')
+  await flush()
+  assert.equal(resolvers.length, 1)
+  pool.invalidate()
+  const second = pool.owns('codex', 'm')
+  await flush()
+  assert.equal(resolvers.length, 2)
+  // The invalidated assembly settles late: it must not delete the newer
+  // in-flight slot, or the next read would assemble a third time.
+  resolvers[0](new Map())
+  assert.equal(await first, false)
+  const third = pool.owns('codex', 'm')
+  await flush()
+  assert.equal(resolvers.length, 2, 'the third read joins the newer assembly')
+  resolvers[1](definition)
+  assert.equal(await second, true)
+  assert.equal(await third, true)
 })
 
 test('invalidate drops the pools snapshot so the next read reassembles', async () => {

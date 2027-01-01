@@ -72,7 +72,8 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
   parseProviderJson,
@@ -134,6 +135,9 @@ const VSCODE_VERSION_TTL_MS = 24 * 3_600_000
 
 let vscodeVersionCache: { version: string; at: number } | undefined
 let vscodeVersionInflight: Promise<string> | undefined
+/** Short negative cache so a dead update feed is not re-hit on every catalog retry. */
+let vscodeVersionFailureAt: number | undefined
+const VSCODE_VERSION_FAILURE_TTL_MS = 5 * 60_000
 
 /**
  * Resolve the VS Code version presented as Editor-Version: the latest stable
@@ -141,11 +145,13 @@ let vscodeVersionInflight: Promise<string> | undefined
  * when the feed fails. Concurrent resolves coalesce behind one fetch.
  * @param fetchFn - fetch implementation (injectable for tests).
  * @param forceRefresh - bypass the cache (a 401 `IDE token expired` retry).
+ * @param signal - optional cancellation; aborts skip the failure cooldown.
  * @returns a `major.minor.patch` version string.
  */
 export async function latestVsCodeVersion(
   fetchFn: FetchFn = hostFetch,
   forceRefresh = false,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (
     !forceRefresh &&
@@ -154,10 +160,30 @@ export async function latestVsCodeVersion(
   ) {
     return vscodeVersionCache.version
   }
+  if (
+    !forceRefresh &&
+    vscodeVersionFailureAt !== undefined &&
+    Date.now() - vscodeVersionFailureAt < VSCODE_VERSION_FAILURE_TTL_MS
+  ) {
+    return vscodeVersionCache?.version ?? FALLBACK_VSCODE_VERSION
+  }
   vscodeVersionInflight ??= (async () => {
+    // The timeout belongs to the shared attempt, not to whichever public call
+    // happens to start it. Otherwise a token-exchange/stream initiator creates
+    // an unbounded slot and a later discovery caller's timeout is ignored.
+    // A caller's own signal is deliberately not forwarded into this shared
+    // fetch: cancelling one consumer must not abort every joined consumer.
+    const feedController = new AbortController()
+    const feedTimeout = setTimeout(() => {
+      const error = new Error('VS Code version feed timed out')
+      error.name = 'TimeoutError'
+      feedController.abort(error)
+    }, DISCOVERY_TIMEOUT_MS)
     try {
+      signal?.throwIfAborted()
       const response = await fetchFn(VSCODE_RELEASES_URL, {
         headers: { accept: 'application/json' },
+        signal: feedController.signal,
       })
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
       const releases: unknown = await response.json()
@@ -170,11 +196,25 @@ export async function latestVsCodeVersion(
       if (version === undefined)
         throw new Error('no version string in the feed')
       vscodeVersionCache = { version: version as string, at: Date.now() }
+      vscodeVersionFailureAt = undefined
       return version as string
-    } catch {
+    } catch (error: unknown) {
+      // Caller cancellation stays immediately retryable; timeouts and other
+      // feed failures cool down so catalog retries do not wait on the host.
+      const feedReason = feedController.signal.reason
+      const timedOut =
+        (feedReason instanceof Error && feedReason.name === 'TimeoutError') ||
+        (error instanceof Error && error.name === 'TimeoutError')
+      const callerAbort =
+        !timedOut &&
+        (signal?.aborted === true ||
+          (error instanceof Error && error.name === 'AbortError'))
+      if (!callerAbort) vscodeVersionFailureAt = Date.now()
       // A feed failure must never break provider traffic: serve the stale
       // cache, else the pinned fallback.
       return vscodeVersionCache?.version ?? FALLBACK_VSCODE_VERSION
+    } finally {
+      clearTimeout(feedTimeout)
     }
   })().finally(() => {
     vscodeVersionInflight = undefined
@@ -190,6 +230,7 @@ export async function latestVsCodeVersion(
 export function resetVsCodeVersionCacheForTests(): void {
   vscodeVersionCache = undefined
   vscodeVersionInflight = undefined
+  vscodeVersionFailureAt = undefined
 }
 
 /**
@@ -427,7 +468,12 @@ export async function fetchCopilotModels(
     headers: {
       authorization: `Bearer ${session.accessToken}`,
       accept: 'application/json',
-      ...copilotHeaders(false, await latestVsCodeVersion(fetchFn)),
+      // latestVsCodeVersion installs the timeout on the shared attempt itself,
+      // so discovery is bounded even when another caller created the slot.
+      ...copilotHeaders(
+        false,
+        await latestVsCodeVersion(fetchFn, false, signal),
+      ),
     },
     ...(signal === undefined ? {} : { signal }),
   })
@@ -1312,10 +1358,13 @@ export class CopilotAdapter extends LlmAdapter {
       // The fetcher runs only on a cache miss, and resolves the session
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
-      const discovered = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const discovered = await catalog.get(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+          signal,
+        ),
       )
       return discovered.map((model) => ({
         provider,
@@ -1333,9 +1382,29 @@ export class CopilotAdapter extends LlmAdapter {
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `copilot model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses share one fallback so consecutive reads agree;
+      // only the fresh failure warns.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `copilot model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `copilot model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) {
+        return known.map((model) => ({
+          provider,
+          id: model.id,
+          name: model.name,
+          ...(model.description === undefined
+            ? {}
+            : { description: model.description }),
+          ...(model.inputModalities === undefined
+            ? {}
+            : { inputModalities: model.inputModalities }),
+        }))
+      }
       return this.staticModels(provider)
     }
   }
@@ -1355,7 +1424,13 @@ export class CopilotAdapter extends LlmAdapter {
     )
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }

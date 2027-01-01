@@ -37,12 +37,13 @@ import {
   mapFetchFailure,
   mergeReasoning,
   ModelCatalogCache,
-  discoverOrRetryAuth,
+  discoverWithAuth,
   isMissingOrInvalidCredential,
   parseProviderJson,
   oauthEndpointError,
   OAuthEndpointError,
   discoverAcrossAccounts,
+  isCatalogCooldown,
   isDiscoveryAborted,
 } from './common.js'
 import type {
@@ -802,10 +803,13 @@ export class AntigravityAdapter extends LlmAdapter {
     if (!this.options.discovery) return this.staticModels(provider)
     const catalog = await this.catalogFor(account)
     try {
-      const models = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const models = await catalog.get(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+          signal,
+        ),
       )
       return models.map((model) => ({
         provider,
@@ -819,9 +823,28 @@ export class AntigravityAdapter extends LlmAdapter {
     } catch (error) {
       if (isDiscoveryAborted(error, signal)) throw error
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `Antigravity model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses share one fallback so consecutive reads agree;
+      // only the fresh failure warns, so a dead endpoint is not re-reported on
+      // every poll while its cooldown lasts.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `Antigravity model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `Antigravity model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) {
+        return known.map((model) => ({
+          provider,
+          id: model.id,
+          name: model.name,
+          ...(model.description === undefined
+            ? {}
+            : { description: model.description }),
+          inputModalities: model.inputModalities ?? ['text', 'image'],
+        }))
+      }
       return this.staticModels(provider)
     }
   }
@@ -837,7 +860,13 @@ export class AntigravityAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (key) => {
       const catalog = await this.catalogFor(key)
-      const models = await catalog.resolve(() => this.fetchCatalog(key))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(key, force),
+          catalog,
+          () => this.fetchCatalog(key),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }

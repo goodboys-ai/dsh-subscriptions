@@ -1,4 +1,4 @@
-<!-- 上游 V1ki/dsh-plugin-subscriptions README.zh.md 在 6032ca2（2026-12-27）的快照。同步状态见 docs/upstream-sync.md。 -->
+<!-- 上游 V1ki/dsh-plugin-subscriptions README.zh.md 在 ea0354d（2026-12-30）的快照，内容与 6032ca2 时的 README 逐字节一致。同步状态见 docs/upstream-sync.md。 -->
 # dsh-plugin-subscriptions [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
 [English](README.md) | 中文

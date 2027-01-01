@@ -895,6 +895,11 @@ export async function discoverAcrossAccounts(
 /** How long a discovered catalog is trusted before re-fetching. */
 export const DISCOVERY_TTL_MS = 5 * 60_000
 
+/** First failure cooldown for a cold catalog; doubles per consecutive miss. */
+export const CATALOG_FAILURE_COOLDOWN_MIN_MS = 30_000
+/** Cap on discovery failure backoff (and on honored `retryAfterMs` values). */
+export const CATALOG_FAILURE_COOLDOWN_MAX_MS = 5 * 60_000
+
 /** A durable snapshot of one provider's discovered catalog. */
 export interface CatalogSnapshot {
   /** Epoch milliseconds of the successful fetch that produced it. */
@@ -913,6 +918,80 @@ export interface CatalogPersistence {
 }
 
 /**
+ * Re-thrown by {@link ModelCatalogCache.get} while a failure cooldown is
+ * active. Adapters treat this as a silent static/last-known fallback so pool
+ * rebuilds and menu polls do not spam discovery warnings for the same outage.
+ */
+export class CatalogCooldownError extends Error {
+  constructor(
+    readonly cause: unknown,
+    /** True only for a confirmed double 401 (a 401 that survived a forced token refresh). */
+    readonly terminalAuth: boolean = false,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause))
+    this.name = 'CatalogCooldownError'
+  }
+}
+
+/** Whether `error` is a cached discovery miss that should not warn again. */
+export function isCatalogCooldown(error: unknown): boolean {
+  return error instanceof CatalogCooldownError
+}
+
+/** A short-lived record of a failed discovery, with exponential backoff. */
+interface CatalogFailure {
+  error: unknown
+  at: number
+  cooldownMs: number
+  /** Consecutive failures since the last success (drives exponential backoff). */
+  streak: number
+  /** Set when the miss is a confirmed double 401, i.e. a revoked login. */
+  terminalAuth: boolean
+}
+
+/**
+ * Whether a discovery failure should enter the negative cache. Caller aborts
+ * and missing/invalid credentials must stay immediately retryable; timeouts
+ * and transport/auth failures cool down so a dead provider cannot pace every
+ * other provider's hot path.
+ */
+export function shouldCacheDiscoveryFailure(error: unknown): boolean {
+  if (isMissingOrInvalidCredential(error)) return false
+  if (isCatalogCooldown(error)) return false
+  if (error instanceof Error && error.name === 'AbortError') return false
+  // A lone 401 is usually just an expired token, not a revoked login: leave
+  // it immediately retryable so the refresh-aware path can renew the token.
+  // A response-less AUTH error is a transient token-renewal failure and stays
+  // retryable too. An actual non-401 response (for example Ollama's 403 scope
+  // denial) remains a cacheable miss. Only a double 401 caches an auth
+  // failure, and invalidate marks that record terminal.
+  if (isCredentialRejection(error)) return false
+  if (
+    error instanceof LlmError &&
+    error.code === 'AUTH' &&
+    error.failure?.status === undefined
+  )
+    return false
+  return true
+}
+
+/** Next cooldown window: honor `retryAfterMs` when present, else exponential backoff. */
+function catalogFailureCooldownMs(streak: number, error: unknown): number {
+  if (
+    error instanceof OAuthEndpointError &&
+    error.retryAfterMs !== undefined &&
+    Number.isFinite(error.retryAfterMs) &&
+    error.retryAfterMs > 0
+  ) {
+    return Math.min(error.retryAfterMs, CATALOG_FAILURE_COOLDOWN_MAX_MS)
+  }
+  return Math.min(
+    CATALOG_FAILURE_COOLDOWN_MIN_MS * 2 ** Math.max(0, streak),
+    CATALOG_FAILURE_COOLDOWN_MAX_MS,
+  )
+}
+
+/**
  * Cache for one provider's discovered model catalog. The TTL only decides
  * when to REFRESH; it never makes the cache forget: capability metadata
  * (reasoning efforts) must stay stable for a session that selected an effort,
@@ -923,6 +1002,13 @@ export interface CatalogPersistence {
  * when nothing is known yet. An optional {@link CatalogPersistence} seeds the
  * last-known state across restarts and receives every successful fetch. A 401
  * that still fails after a forced token refresh must call {@link invalidate}.
+ *
+ * A failed discovery is remembered too: for a short backoff window the cache
+ * throws {@link CatalogCooldownError} instead of re-hitting the endpoint on
+ * every pool rebuild. {@link invalidate} (login/logout and the double-401
+ * path) clears that window. The token-refresh retry runs inside the fetcher
+ * passed to {@link get} (see {@link discoverOrRetryAuth}), so it never
+ * re-enters the cache and cannot be blocked by its own negative cache.
  */
 export class ModelCatalogCache {
   private entry: CatalogSnapshot | undefined
@@ -933,6 +1019,12 @@ export class ModelCatalogCache {
   private seedDisabled = false
   /** Bumped by {@link invalidate} so a loser in-flight fetch cannot write back. */
   private generation = 0
+  private failure: CatalogFailure | undefined
+
+  /** The generation counter, for guards that only fire on a stale invalidation. */
+  get currentGeneration(): number {
+    return this.generation
+  }
 
   constructor(
     private readonly persistence?: CatalogPersistence,
@@ -985,17 +1077,52 @@ export class ModelCatalogCache {
     const pending = fetcher()
       .then((models) => {
         if (this.generation !== gen) return models
+        this.failure = undefined
         const snapshot: CatalogSnapshot = { at: Date.now(), models }
         this.entry = snapshot
         // Write-through is fire-and-forget: a failed save only costs durability.
         void this.persistence?.save(snapshot).catch(() => undefined)
         return models
       })
+      .catch((error: unknown) => {
+        // A stale generation must not seed a failure window onto a catalog a
+        // later refresh already replaced, and an active window must not be
+        // refreshed by the same in-flight failure.
+        if (this.generation === gen && !this.failureCooldownActive()) {
+          if (shouldCacheDiscoveryFailure(error)) {
+            this.noteFailure(error)
+          } else {
+            this.failure = undefined
+          }
+        }
+        throw error
+      })
       .finally(() => {
-        if (this.generation === gen) this.inflight = undefined
+        // Only clear our own slot: an invalidate may have replaced it.
+        if (this.inflight === pending) this.inflight = undefined
       })
     this.inflight = pending
     return pending
+  }
+
+  /** Whether the negative cache currently suppresses a re-fetch. */
+  failureCooldownActive(now = Date.now()): boolean {
+    return (
+      this.failure !== undefined &&
+      now - this.failure.at < this.failure.cooldownMs
+    )
+  }
+
+  /** Record a discovery failure with exponential backoff, capped at five minutes. */
+  private noteFailure(error: unknown, terminalAuth = false): void {
+    const streak = this.failure?.streak ?? 0
+    this.failure = {
+      error,
+      at: Date.now(),
+      cooldownMs: catalogFailureCooldownMs(streak, error),
+      streak: streak + 1,
+      terminalAuth,
+    }
   }
 
   /**
@@ -1008,6 +1135,12 @@ export class ModelCatalogCache {
     fetcher: () => Promise<DiscoveredModel[]>,
   ): Promise<readonly DiscoveredModel[]> {
     await this.ensureSeeded()
+    if (this.failureCooldownActive()) {
+      throw new CatalogCooldownError(
+        this.failure!.error,
+        this.failure!.terminalAuth,
+      )
+    }
     return this.cached() ?? this.refresh(fetcher)
   }
 
@@ -1029,9 +1162,14 @@ export class ModelCatalogCache {
     const known = this.entry?.models
     if (known !== undefined) {
       // Stale-while-revalidate: the refresh outcome serves the NEXT resolve.
-      this.refresh(fetcher).catch(() => undefined)
+      // During a failure cooldown the last-known catalog is served without
+      // starting another fetch — that is the point of the negative cache.
+      if (!this.failureCooldownActive()) {
+        this.refresh(fetcher).catch(() => undefined)
+      }
       return known
     }
+    if (this.failureCooldownActive()) return undefined
     try {
       return await this.refresh(fetcher)
     } catch {
@@ -1039,12 +1177,41 @@ export class ModelCatalogCache {
     }
   }
 
-  /** Drop the cached catalog (e.g. after a 401 proved the credential changed). */
-  invalidate(): void {
+  /**
+   * Drop the cached catalog (e.g. after a 401 proved the credential changed).
+   * @param options - a failure to remember, and the generation the caller saw.
+   *   A stale generation (a 401 retry of an obsolete fetch) must not clear a
+   *   newer catalog.
+   */
+  invalidate(options?: {
+    failure?: unknown
+    expectedGeneration?: number
+  }): void {
+    if (
+      options?.expectedGeneration !== undefined &&
+      options.expectedGeneration !== this.generation
+    )
+      return
     this.generation += 1
     this.entry = undefined
     this.inflight = undefined
     this.seedDisabled = true
+    if (
+      options?.failure !== undefined &&
+      isCredentialRejection(options.failure)
+    ) {
+      // A 401 that survived a forced token refresh is a confirmed revoked
+      // login: cache it as terminal so a cached miss keeps hiding the account
+      // instead of resurrecting its route on the next poll.
+      this.noteFailure(options.failure, true)
+    } else if (
+      options?.failure !== undefined &&
+      shouldCacheDiscoveryFailure(options.failure)
+    ) {
+      this.noteFailure(options.failure)
+    } else {
+      this.failure = undefined
+    }
     void this.persistence?.clear().catch(() => undefined)
   }
 }
@@ -1086,30 +1253,115 @@ export function isDiscoveryAuthFailure(error: unknown): boolean {
 }
 
 /**
+ * Classify caller cancellation at the executing fetcher's own signal, before
+ * the catalog cache records a failure. A caller abort — including a custom
+ * abort reason such as `signal.abort(new Error('view closed'))` — is not an
+ * outage and must stay immediately retryable, so it is normalized to an
+ * AbortError, which the negative cache never records. A TimeoutError is left
+ * untouched: a timed-out discovery is a real failure and cools down.
+ *
+ * Do this at the fetcher boundary, never in a joining caller's catch: only
+ * the request that owns the fetch may decide what the cache records, and a
+ * waiter that gets cancelled must not erase the owner's failure window.
+ */
+export async function withCallerCancellation<T>(
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  try {
+    return await run()
+  } catch (error: unknown) {
+    if (
+      signal?.aborted === true &&
+      !(error instanceof Error && error.name === 'TimeoutError') &&
+      !(error instanceof Error && error.name === 'AbortError')
+    ) {
+      const aborted = new Error(
+        error instanceof Error ? error.message : String(error),
+      )
+      aborted.name = 'AbortError'
+      ;(aborted as Error & { cause?: unknown }).cause = error
+      throw aborted
+    }
+    throw error
+  }
+}
+
+/** Whether the resource itself rejected the credential with an actual HTTP 401. */
+export function isCredentialRejection(error: unknown): boolean {
+  if (error instanceof OAuthEndpointError) return error.status === 401
+  // A transient token-renewal failure is reported under the AUTH code too,
+  // but carries no 401 response: it must never mark a login as revoked.
+  return (
+    error instanceof LlmError &&
+    error.code === 'AUTH' &&
+    error.failure?.status === 401
+  )
+}
+
+/**
+ * The fetcher every shared catalog read should pass to get()/resolve().
+ * Authentication renewal belongs inside the coalesced promise: a raw resolve
+ * that starts first must not make a later listModels joiner miss the required
+ * token refresh. Caller cancellation is classified here as well, while the
+ * executing request still owns its signal.
+ */
+export function discoverWithAuth<T>(
+  session: (forceRefresh?: boolean) => Promise<unknown>,
+  catalog: ModelCatalogCache,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return withCallerCancellation(
+    () => discoverOrRetryAuth(session, catalog, run),
+    signal,
+  )
+}
+
+/**
  * Run a catalog fetch, retrying once after a forced token refresh when the
  * first attempt is a 401/AUTH. Only {@link ModelCatalogCache.invalidate}s
  * when the retry is also an auth failure, so a refresh race cannot erase
- * last-known capability metadata.
+ * last-known capability metadata. Call this as the FETCHER of
+ * {@link ModelCatalogCache.get} or {@link ModelCatalogCache.resolve}
+ * (`catalog.get(() => discoverOrRetryAuth(session, catalog, fetch))`), not
+ * around them: the retry then stays inside one cache refresh, so the negative
+ * cache cannot swallow the retry and a double 401 is recorded exactly once
+ * (the invalidate bumps the generation, which the refresh's own failure
+ * recording then skips).
  */
 export async function discoverOrRetryAuth<T>(
   session: (forceRefresh?: boolean) => Promise<unknown>,
   catalog: ModelCatalogCache,
   run: () => Promise<T>,
 ): Promise<T> {
+  const generation = catalog.currentGeneration
   try {
     return await run()
   } catch (error: unknown) {
-    if (isMissingOrInvalidCredential(error) || !isDiscoveryAuthFailure(error))
+    // Only an actual resource 401 starts the confirmation retry. A
+    // response-less AUTH error came from token renewal itself; counting it as
+    // the first rejection would let one later resource 401 look like a
+    // confirmed double 401.
+    if (isMissingOrInvalidCredential(error) || !isCredentialRejection(error))
       throw error
+    // A failed token refresh is not a revoked credential: it propagates
+    // without touching the catalog, so a transient token-endpoint error cannot
+    // demote a working account into a logged-out one.
+    await session(true)
     try {
-      await session(true)
       return await run()
     } catch (retryError: unknown) {
       if (
         !isMissingOrInvalidCredential(retryError) &&
-        isDiscoveryAuthFailure(retryError)
+        isCredentialRejection(retryError)
       ) {
-        catalog.invalidate()
+        // Seed the failure cooldown in the same turn as the generation bump,
+        // so pool rebuilds cannot skip the negative cache and retry every 5 s.
+        catalog.invalidate({
+          failure: retryError,
+          expectedGeneration: generation,
+        })
       }
       throw retryError
     }

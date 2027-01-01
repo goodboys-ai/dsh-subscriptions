@@ -39,7 +39,8 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  discoverWithAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
   isMissingOrInvalidCredential,
   parseProviderJson,
@@ -947,10 +948,13 @@ export class GrokAdapter extends LlmAdapter {
       // instead of failing discovery into the static fallback.
       return this.listed(
         provider,
-        await discoverOrRetryAuth(
-          (force) => this.options.tokens.session(account, force),
-          catalog,
-          () => catalog.get(() => this.fetchCatalog(account, signal)),
+        await catalog.get(() =>
+          discoverWithAuth(
+            (force) => this.options.tokens.session(account, force),
+            catalog,
+            () => this.fetchCatalog(account, signal),
+            signal,
+          ),
         ),
       )
     } catch (error: unknown) {
@@ -958,9 +962,17 @@ export class GrokAdapter extends LlmAdapter {
       // A permanent refresh failure deletes the stored session: the provider
       // is logged out, so hide it instead of showing a stale static catalog.
       if (isMissingOrInvalidCredential(error)) return []
-      this.options.onWarn?.(
-        `grok model discovery failed; using the built-in catalog (${errorChain(error)})`,
-      )
+      // Fresh and cached misses share one fallback so consecutive reads agree;
+      // only the fresh failure warns.
+      const known = catalog.lastKnown()
+      if (!isCatalogCooldown(error)) {
+        this.options.onWarn?.(
+          known !== undefined
+            ? `grok model discovery failed; using the last discovered catalog (${errorChain(error)})`
+            : `grok model discovery failed; using the built-in catalog (${errorChain(error)})`,
+        )
+      }
+      if (known !== undefined) return this.listed(provider, known)
       return this.staticModels(provider)
     }
   }
@@ -982,7 +994,13 @@ export class GrokAdapter extends LlmAdapter {
     )
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }

@@ -47,9 +47,11 @@ import {
   mergeReasoning,
   ModelCatalogCache,
   discoverAcrossAccounts,
-  discoverOrRetryAuth,
+  CatalogCooldownError,
+  discoverWithAuth,
+  isCatalogCooldown,
   isDiscoveryAborted,
-  isDiscoveryAuthFailure,
+  isCredentialRejection,
   isMissingOrInvalidCredential,
   parseProviderJson,
   oauthEndpointError,
@@ -1126,10 +1128,13 @@ export class CodexAdapter extends LlmAdapter {
       // The fetcher runs only on a cache miss, and resolves the session
       // through the refresh-aware path so an expired access token renews here
       // instead of failing discovery into the static fallback.
-      const discovered = await discoverOrRetryAuth(
-        (force) => this.options.tokens.session(account, force),
-        catalog,
-        () => catalog.get(() => this.fetchCatalog(account, signal)),
+      const discovered = await catalog.get(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account, signal),
+          signal,
+        ),
       )
       return this.listed(provider, discovered)
     } catch (error: unknown) {
@@ -1142,7 +1147,7 @@ export class CodexAdapter extends LlmAdapter {
       // The backend rejected the token again right after a forced refresh:
       // the login is revoked server-side. Listing the built-in catalog here
       // would route requests to a dead account and show phantom models.
-      if (isDiscoveryAuthFailure(error)) {
+      if (isCredentialRejection(error)) {
         const who =
           (await this.options.tokens.peek(account))?.emailAddress ??
           account ??
@@ -1152,10 +1157,22 @@ export class CodexAdapter extends LlmAdapter {
         )
         return []
       }
+      // A cached miss whose cause is a double 401 is the same revoked login:
+      // keep hiding this account's models (silently, since the first failure
+      // already warned) instead of resurrecting the built-in route on the
+      // next poll.
+      if (error instanceof CatalogCooldownError && error.terminalAuth) {
+        return []
+      }
       // A transient failure (network, 5xx, timeout) must not demote a
       // working account to the built-in catalog, which lags the backend by
       // generations: the last successful discovery is the truthful answer.
       const known = catalog.lastKnown()
+      if (isCatalogCooldown(error)) {
+        return known !== undefined
+          ? this.listed(provider, known)
+          : this.staticModels(provider)
+      }
       if (known !== undefined) {
         this.options.onWarn?.(
           `codex model discovery failed; using the last discovered catalog (${errorChain(error)})`,
@@ -1187,7 +1204,13 @@ export class CodexAdapter extends LlmAdapter {
         : [account]
     return discoverAcrossAccounts(accounts, async (account) => {
       const catalog = await this.catalogFor(account)
-      const models = await catalog.resolve(() => this.fetchCatalog(account))
+      const models = await catalog.resolve(() =>
+        discoverWithAuth(
+          (force) => this.options.tokens.session(account, force),
+          catalog,
+          () => this.fetchCatalog(account),
+        ),
+      )
       return models?.find((entry) => entry.id === model)
     })
   }
@@ -1212,7 +1235,13 @@ export class CodexAdapter extends LlmAdapter {
     for (const account of accounts) {
       try {
         const catalog = await this.catalogFor(account)
-        const models = await catalog.resolve(() => this.fetchCatalog(account))
+        const models = await catalog.resolve(() =>
+          discoverWithAuth(
+            (force) => this.options.tokens.session(account, force),
+            catalog,
+            () => this.fetchCatalog(account),
+          ),
+        )
         for (const model of models ?? []) {
           if (model.fastTier !== true || seen.has(model.id)) continue
           seen.add(model.id)

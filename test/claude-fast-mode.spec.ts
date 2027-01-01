@@ -6,6 +6,7 @@ import { LlmError, MessageId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import {
   ACCOUNT_SUSPENDED_CODE,
+  CATALOG_FAILURE_COOLDOWN_MIN_MS,
   httpLlmError,
 } from '../src/providers/common.js'
 import {
@@ -545,6 +546,10 @@ test('fastCapableModels is silent on cold errors and reuses a warm catalog offli
     assert.deepEqual(await cold.fastCapableModels('acct'), [])
     assert.deepEqual(warnings, [])
 
+    // A cold discovery failure now enters a short cooldown, so an immediate
+    // retry stays silent instead of re-hitting the dead endpoint on every
+    // poll. Past that window the next read discovers normally again.
+    now += CATALOG_FAILURE_COOLDOWN_MIN_MS
     globalThis.fetch = (async () =>
       new Response(
         JSON.stringify({
